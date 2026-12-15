@@ -1,1 +1,408 @@
-/* Home styles: the ring, quote, symbol key and the checklist, study, reading and itinerary panels (Task 4). */
+/* Home: the layout, the ring with its centre mark, the quote, the symbol key and the loose-thoughts note. */
+
+.home {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 18px max(3vw, 16px) 64px;
+}
+.sample-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 18px;
+  margin-bottom: 20px;
+  padding: 8px 16px;
+  border: 1.5px dashed var(--orange);
+  border-radius: 14px;
+  background: var(--orange-wash);
+  font-size: 14.5px;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'ring' 'checklist' 'itinerary' 'reading';
+  gap: 24px;
+}
+/* Phones and tablets place each panel on the grid directly. */
+.area-left,
+.area-right {
+  display: contents;
+}
+.area-ring {
+  grid-area: ring;
+  container: ringarea / inline-size;
+}
+.checklist {
+  grid-area: checklist;
+}
+.itinerary {
+  grid-area: itinerary;
+}
+.reading {
+  grid-area: reading;
+}
+/* tablets: checklist beside the itinerary, study and reading across */
+@media (min-width: 760px) and (max-width: 1279.98px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'ring ring' 'checklist itinerary' 'reading reading';
+  }
+}
+/* desktop: the sketch's layout, with study and reading under the checklist */
+@media (min-width: 1280px) {
+  .home-grid {
+    grid-template-columns: minmax(260px, 310px) minmax(0, 1fr) minmax(280px, 340px);
+    grid-template-areas: 'left ring right';
+    gap: 28px 32px;
+  }
+  .area-left {
+    grid-area: left;
+    display: grid;
+    gap: 24px;
+    align-content: start;
+  }
+  .area-right {
+    grid-area: right;
+    display: grid;
+    align-content: start;
+  }
+  .checklist,
+  .itinerary,
+  .reading {
+    grid-area: auto;
+  }
+}
+
+/* ---- the ring ------------------------------------------------------------------------------ */
+.ring-wrap {
+  position: relative;
+  width: min(100%, 640px);
+  margin: 0 auto;
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+.ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ring-drag {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: grab;
+}
+.ring.dragging,
+.ring.dragging * {
+  cursor: grabbing;
+}
+.track-line {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 2;
+}
+/* the seven symbols on the ring: an animal in pixel art inside a circle */
+.node {
+  cursor: pointer;
+}
+.node:focus-visible {
+  outline: none;
+}
+.node-hit {
+  fill: transparent;
+}
+.node-art {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: scale 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+  animation: breathe 4.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.7s);
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.05);
+  }
+}
+.node:hover .node-art,
+.node:focus-visible .node-art {
+  scale: 1.14;
+}
+.node .medal-rim {
+  stroke: var(--green);
+  stroke-width: 3;
+  transition: stroke 0.2s, stroke-width 0.2s;
+}
+/* a symbol with no thoughts yet waits behind a dashed line */
+.node.empty .medal-rim {
+  stroke: var(--ink-3);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 5;
+}
+.node:hover .medal-rim,
+.node:focus-visible .medal-rim {
+  stroke: var(--orange);
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+/* its name, on the outside of the ring while you point at it */
+.node-label {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.node-label rect {
+  fill: var(--ink);
+}
+.node-label text {
+  fill: var(--paper);
+  font-family: var(--font-ui);
+  font-weight: 700;
+}
+.node:hover .node-label,
+.node:focus-visible .node-label {
+  opacity: 1;
+}
+.node-ripple {
+  fill: none;
+  stroke: var(--orange);
+  stroke-width: 3;
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: ripple 0.5s ease-out forwards;
+}
+@keyframes ripple {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    scale: 2.2;
+  }
+}
+/* grew while you were away: it grows again on screen */
+.node.grew .node-art {
+  animation: grow-in 1.1s cubic-bezier(0.2, 1.4, 0.4, 1) both, breathe 4.8s ease-in-out 1.1s infinite;
+}
+@keyframes grow-in {
+  from {
+    scale: var(--from, 0.8);
+  }
+  60% {
+    scale: 1.12;
+  }
+  to {
+    scale: 1;
+  }
+}
+/* just got a new thought */
+.node.planted .node-art {
+  animation: pop 0.9s cubic-bezier(0.2, 1.5, 0.4, 1), breathe 4.8s ease-in-out 0.9s infinite;
+}
+@keyframes pop {
+  35% {
+    scale: 1.3;
+  }
+  70% {
+    scale: 0.96;
+  }
+}
+
+/* the middle of the ring: a spiral turning inward, with a cross on top of it,
+   standing over the spiral. It opens your numbers on their own page. */
+.hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 34%;
+  aspect-ratio: 1;
+}
+.center-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transition: scale 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.center-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.center-mark:hover {
+  scale: 1.07;
+}
+.center-mark:active {
+  scale: 0.95;
+}
+.center-mark:focus-visible {
+  outline: 3px solid var(--orange);
+  outline-offset: 8px;
+}
+.mark-spiral path {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 3.8;
+  stroke-linecap: round;
+}
+/* turning clockwise around its own centre, so its arms keep flowing inward */
+.mark-spiral {
+  transform-box: view-box;
+  transform-origin: 0 12px;
+  animation: orbit 16s linear infinite;
+}
+.center-mark:hover .mark-spiral path {
+  stroke: var(--green-ink);
+}
+/* the cross stands over the spiral: a band of paper keeps it clear */
+.cross-halo,
+.cross-line {
+  fill: none;
+  stroke-linecap: round;
+}
+.cross-halo {
+  stroke: var(--paper);
+  stroke-width: 15;
+}
+.cross-line {
+  stroke: var(--ink);
+  stroke-width: 7;
+}
+.quote {
+  margin: 0;
+}
+.quote blockquote {
+  margin: 0;
+  font: 400 clamp(13px, 2.55cqi, 17px)/1.45 var(--font-hand);
+  text-wrap: balance;
+}
+.quote figcaption {
+  margin-top: 6px;
+  color: var(--ink-2);
+  font-size: clamp(13px, 2.1cqi, 14px);
+  line-height: 1.35;
+}
+.quote-empty {
+  color: var(--ink-2);
+}
+.quote-dots,
+.quote-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: -4px 0 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.dot-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hair-strong);
+}
+.dot-btn:hover .dot {
+  background: var(--ink-2);
+}
+.dot-btn[aria-current='true'] .dot {
+  background: var(--ink);
+  transform: scale(1.25);
+}
+/* the quote sits under the ring, leaving the middle to the name and the switch */
+.below-ring {
+  max-width: 30em;
+  margin: 0 auto;
+  padding: 0 8px;
+  text-align: center;
+}
+.below-ring .quote blockquote {
+  font-size: 17px;
+}
+/* the key under the ring: which animal stands for which symbol */
+.symbol-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 640px;
+  margin: 16px auto 0;
+  padding: 0;
+  list-style: none;
+}
+.symbol-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 14px 4px 5px;
+  border: 1.5px solid var(--hair-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 600 14px var(--font-ui);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, scale 0.12s;
+}
+.symbol-chip:hover {
+  border-color: var(--green);
+  background: var(--green-wash);
+}
+.symbol-chip:active {
+  scale: 0.95;
+}
+.symbol-chip .medal-icon {
+  flex: none;
+}
+.ring-more {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+  text-align: center;
+}
+.ring-more .link-btn {
+  padding: 0;
+}
+
+/* the quote fades in when it changes */
+.quote blockquote,
+.quote figcaption {
+  animation: fade 0.5s ease both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 44 px targets on touch */
+@media (pointer: coarse) {
+  .dot-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .symbol-chip {
+    min-height: 44px;
+  }
+}
+
+/* ---- panels: Checklist, Study and reading, Itinerary (Task 4b adds their styles below) ---------- */

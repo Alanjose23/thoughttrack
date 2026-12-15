@@ -189,6 +189,7 @@ textarea {
 .depth-6 { --d-fill: var(--depth-6); --d-ink: var(--on-depth-bright); }
 .depth-7 { --d-fill: var(--depth-7); --d-ink: var(--on-depth-bright); }
 .depth-8 { --d-fill: var(--depth-8); --d-ink: var(--on-depth-strong); }
+.seed { --d-fill: var(--green-ink); --d-ink: var(--paper); }
 
 /* ---- buttons -------------------------------------------------------------- */
 .btn {
