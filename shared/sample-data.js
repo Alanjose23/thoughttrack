@@ -1,5 +1,5 @@
 // The starter content for a new database and for the demo (spec 8.4). Plain data, no database or DOM.
-// Exports: sampleData(now = new Date()) -> {
+// Exports: STARTER_QUOTES; sampleData(now = new Date()) -> {
 //   appName, thoughts, layers (flat, each with thoughtIndex), tasks, notes, weekNotes, subjects, readings,
 //   events: [{ kind, type, index, amount, createdAt }] where type/index point into the list of that name
 //   (thought, layer, task, subject, reading) }
@@ -7,6 +7,15 @@
 // midday band keeps each event on the same calendar day for a viewer whose time zone is up to ~10 hours away.
 // The events give a current streak of 5 days and a best of 6.
 import { weekStart } from './activity.js';
+
+// The quotes every new database and the demo start with: [text, author].
+export const STARTER_QUOTES = [
+  ['Know thyself.', 'Inscription at Delphi'],
+  ['The unexamined life is not worth living.', 'Socrates, in Plato’s Apology'],
+  ['Look within. Within is the fountain of good, and it will ever bubble up, if thou wilt ever dig.', 'Marcus Aurelius, tr. George Long'],
+  ['A journey of a thousand miles begins with a single step.', 'Lao Tzu'],
+  ['I went to the woods because I wished to live deliberately.', 'Henry David Thoreau, Walden'],
+];
 
 // Each layer is [daysAgo, title, details, isInsight?]; `symbols` is the symbol of each layer (default: the thought's).
 const THOUGHTS = [

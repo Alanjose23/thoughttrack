@@ -3,15 +3,7 @@
 // A database is new until it has an app name; erasing keeps the name, so an erased database is not re-seeded.
 import { transaction } from './db.js';
 import { logEvent } from './events.js';
-import { sampleData } from '../shared/sample-data.js';
-
-const QUOTES = [
-  ['Know thyself.', 'Inscription at Delphi'],
-  ['The unexamined life is not worth living.', 'Socrates, in Plato’s Apology'],
-  ['Look within. Within is the fountain of good, and it will ever bubble up, if thou wilt ever dig.', 'Marcus Aurelius, tr. George Long'],
-  ['A journey of a thousand miles begins with a single step.', 'Lao Tzu'],
-  ['I went to the woods because I wished to live deliberately.', 'Henry David Thoreau, Walden'],
-];
+import { sampleData, STARTER_QUOTES } from '../shared/sample-data.js';
 
 function insertSampleData(db, data) {
   const ids = { thought: [], layer: [], task: [], subject: [], reading: [] };
@@ -51,7 +43,7 @@ export function seedIfNew(db, { withSampleData = true, now = new Date() } = {}) 
     const setting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
     setting.run('app_name', data.appName);
     setting.run('sample_data', withSampleData ? '1' : '0');
-    for (const [text, author] of QUOTES) {
+    for (const [text, author] of STARTER_QUOTES) {
       db.prepare('INSERT INTO quotes (text, author, created_at) VALUES (?, ?, ?)').run(text, author, now.toISOString());
     }
     if (withSampleData) insertSampleData(db, data);

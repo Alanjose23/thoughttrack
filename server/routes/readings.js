@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import { nowIso, transaction } from '../db.js';
 import { logEvent, undoEvent } from '../events.js';
+import { nextProgress } from '../../shared/readings.js';
 import * as v from '../validate.js';
 
 const STATUSES = ['to-read', 'reading', 'finished'];
@@ -24,25 +25,16 @@ export function readingsRouter(db) {
   const readingRow = (id) => db.prepare('SELECT * FROM readings WHERE id = ?').get(id);
 
   // Applies a page and/or status change to a book and logs the events it implies. Call inside a transaction.
-  function applyProgress(id, { currentPage, status }) {
-    const book = readingRow(id);
-    const total = book.total_pages;
-    const pageGiven = currentPage !== undefined;
-    let page = currentPage ?? book.current_page;
-    let next = status ?? book.status;
-
-    if (total != null) page = Math.min(page, total);
-    if (status === 'finished' && total != null) page = total;
-    if (pageGiven && total != null && page === total && page > 0) next = 'finished';
-    if (pageGiven && next === 'to-read' && page > book.current_page) next = 'reading';
-    if (pageGiven && !status && book.status === 'finished' && total != null && page < total) next = 'reading';
-
+  function applyProgress(id, requested) {
+    const row = readingRow(id);
     const at = nowIso();
-    if (page !== book.current_page) logEvent(db, 'pages_read', id, page - book.current_page, at);
-    if (next === 'finished' && book.status !== 'finished') logEvent(db, 'book_finished', id, 1, at);
-    if (next !== 'finished' && book.status === 'finished') undoEvent(db, 'book_finished', id);
+    const book = { totalPages: row.total_pages, currentPage: row.current_page, status: row.status, finishedAt: row.finished_at };
+    const next = nextProgress(book, requested, at);
+    if (next.pagesRead !== 0) logEvent(db, 'pages_read', id, next.pagesRead, at);
+    if (next.finished) logEvent(db, 'book_finished', id, 1, at);
+    if (next.unfinished) undoEvent(db, 'book_finished', id);
     db.prepare('UPDATE readings SET current_page = ?, status = ?, finished_at = ?, updated_at = ? WHERE id = ?')
-      .run(page, next, next === 'finished' ? (book.finished_at ?? at) : null, at, id);
+      .run(next.currentPage, next.status, next.finishedAt, at, id);
   }
 
   router.get('/readings', (req, res) => {

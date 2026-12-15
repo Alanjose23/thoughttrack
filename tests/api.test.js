@@ -2,12 +2,12 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase } from '../server/db.js';
 import { seedIfNew } from '../server/seed.js';
-import { startTestServer } from './helpers.js';
+import { isDemo, startBackend } from './helpers.js';
 
 let server;
 let request;
 before(async () => {
-  server = await startTestServer();
+  server = await startBackend();
   request = server.request;
 });
 after(() => server.close());
@@ -15,8 +15,8 @@ after(() => server.close());
 const newThought = async (body) => (await request('POST', '/api/thoughts', body)).body;
 const depths = (thought) => thought.layers.map((layer) => [layer.depth, layer.title]);
 
-test('health reports server mode and unknown API routes are a JSON 404', async () => {
-  assert.deepEqual((await request('GET', '/api/health')).body, { ok: true, mode: 'server' });
+test('health reports the mode and unknown API routes are a JSON 404', async () => {
+  assert.deepEqual((await request('GET', '/api/health')).body, { ok: true, mode: isDemo ? 'demo' : 'server' });
   const missing = await request('GET', '/api/nope');
   assert.equal(missing.status, 404);
   assert.deepEqual(missing.body, { error: { message: 'No such API route.' } });
@@ -503,11 +503,9 @@ test('the day’s inward thoughts list what you started or worked on', async () 
   const old = await newThought({ name: 'Started long ago', layers: [{ title: 'a' }] });
   const calm = await newThought({ name: 'Untouched today', layers: [{ title: 'b' }] });
   const long = '2026-01-10T23:30:00.000Z';
-  for (const thought of [old, calm]) {
-    server.db.prepare('UPDATE thoughts SET created_at = ?, updated_at = ? WHERE id = ?').run(long, long, thought.id);
-    server.db.prepare('UPDATE layers SET created_at = ?, updated_at = ? WHERE thought_id = ?').run(long, long, thought.id);
-  }
+  server.backdate([old.id, calm.id], long);
   const fresh = await newThought({ name: 'Started today', layers: [{ title: 'c' }] });
+  await new Promise((resolve) => setTimeout(resolve, 5)); // the mock answers within the same millisecond
   await request('POST', `/api/thoughts/${old.id}/layers`, { title: 'worked on today' });
 
   const today = (await request('GET', `/api/thoughts-of-day?day=${todayUtc()}&tz=UTC`)).body;
@@ -531,7 +529,8 @@ test('the day’s inward thoughts list what you started or worked on', async () 
   await rejects('GET', '/api/thoughts-of-day?day=today', undefined, 400, 'day must be a date like 2026-11-17.');
 });
 
-test('export is a dated download of every table', async () => {
+// The demo offers no export.
+test('export is a dated download of every table', { skip: isDemo }, async () => {
   const response = await fetch(`${server.baseUrl}/api/export`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-disposition'), /^attachment; filename="inward-\d{4}-\d{2}-\d{2}\.json"$/);
@@ -542,9 +541,8 @@ test('export is a dated download of every table', async () => {
 });
 
 test('erase needs a confirmation, deletes every entry and keeps the name and the quotes', async () => {
-  const own = await startTestServer();
+  const own = await startBackend({ seed: true });
   try {
-    seedIfNew(own.db);
     const ask = own.request;
     assert.ok((await ask('GET', '/api/thoughts')).body.length > 0);
     await ask('PATCH', '/api/settings', { appName: 'Kept name' });
@@ -567,17 +565,16 @@ test('erase needs a confirmation, deletes every entry and keeps the name and the
     assert.equal(numbers.layers.averageDepth, 0);
     assert.deepEqual((await ask('GET', '/api/quotes')).body, quotes);
     assert.deepEqual((await ask('GET', '/api/settings')).body, { appName: 'Kept name', sampleData: false });
-    assert.equal(seedIfNew(own.db), false); // an erased database is not new
+    if (own.db) assert.equal(seedIfNew(own.db), false); // an erased database is not new
   } finally {
     await own.close();
   }
 });
 
 test('the seeded sample data gives a streak of 5 and a best of 6', async () => {
-  const own = await startTestServer();
+  const own = await startBackend({ seed: true });
   try {
-    assert.equal(seedIfNew(own.db), true);
-    assert.equal(seedIfNew(own.db), false); // only once
+    if (own.db) assert.equal(seedIfNew(own.db), false); // only once
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the sample data is placed in local time
     const numbers = (await own.request('GET', `/api/stats?tz=${encodeURIComponent(tz)}&days=14`)).body;
     assert.deepEqual(numbers.streak, { current: 5, best: 6 });
@@ -602,7 +599,7 @@ test('the seeded sample data gives a streak of 5 and a best of 6', async () => {
   }
 });
 
-test('a new database without sample data still gets the name, the flag and the quotes', () => {
+test('a new database without sample data still gets the name, the flag and the quotes', { skip: isDemo }, () => {
   const db = openDatabase(':memory:');
   try {
     assert.equal(seedIfNew(db, { withSampleData: false }), true);
