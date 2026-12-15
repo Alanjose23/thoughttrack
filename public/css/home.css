@@ -405,4 +405,331 @@
   }
 }
 
-/* ---- panels: Checklist, Study and reading, Itinerary (Task 4b adds their styles below) ---------- */
+/* ---- panels: Checklist, Study and reading, Itinerary ---------- */
+
+/* inline-editable rows (tasks, plans) */
+.tasks {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--hair);
+}
+.task-text {
+  flex: 1;
+  min-height: 40px;
+  padding: 8px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.task-text:hover {
+  background: var(--wash);
+}
+.task-text:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 0;
+  background: transparent;
+}
+.task.done .task-text {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+/* ---- Itinerary ----------------------------------------------------------------------- */
+.day-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px -6px 0;
+}
+.day-label {
+  font: 600 17px/1.2 var(--font-hand);
+}
+.faculties {
+  display: grid;
+  gap: 16px;
+  transition: opacity 0.2s;
+}
+.faculties.loading {
+  opacity: 0.45;
+}
+.faculty-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.faculty-head h3 {
+  font: 600 17px/1.2 var(--font-hand);
+}
+.faculty-glyph {
+  display: inline-grid;
+  color: var(--ink-2);
+}
+
+/* ---- Reading ------------------------------------------------------------------------------ */
+.books {
+  display: grid;
+  gap: 14px;
+}
+.books-current {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 14px 28px;
+}
+.book {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hair);
+}
+.book-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.book-name {
+  flex: 1;
+  padding-top: 6px;
+}
+.book-title {
+  font: 600 17px/1.3 var(--font-hand);
+}
+.book-author {
+  margin-top: 1px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.book-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.page-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.page-input {
+  width: 5em;
+  min-height: 38px;
+  padding: 4px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.pct {
+  margin-left: auto;
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.queue,
+.finished ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.queue .book-head .btn,
+.finished .book-when {
+  align-self: center;
+}
+.finished summary {
+  padding: 6px 0;
+  font-weight: 600;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.book-when {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+/* the page number beside a book's progress (size is set above) */
+.page-input {
+  border: 2px solid var(--hair-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.page-input:focus-visible {
+  border-color: var(--ink);
+  outline: 3px solid var(--orange);
+  outline-offset: 1px;
+}
+
+/* ---- itinerary: Thinking and Willing to write in, Feeling counts the day's entries --------- */
+.faculty {
+  display: grid;
+  gap: 8px;
+}
+.faculty + .faculty {
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+.faculty-week {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--blue-wash);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.note {
+  display: grid;
+  gap: 4px;
+}
+.note-field {
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--hair-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 16px/1.5 var(--font-hand);
+}
+.note-field:focus-visible {
+  border-style: solid;
+  border-color: var(--ink);
+  outline: 3px solid var(--orange);
+  outline-offset: 1px;
+}
+.note-field[readonly] {
+  opacity: 0.6;
+}
+.note-state {
+  justify-self: end;
+  min-height: 1.2em;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+/* Feeling: the day's number of entries, in a box like the other two */
+.entry-count {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--hair);
+  border-radius: 12px;
+  background: var(--wash);
+}
+.entry-number {
+  display: inline-block;
+  min-width: 1ch;
+  font: 600 28px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.entry-number.bump {
+  animation: bump 0.45s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+@keyframes bump {
+  40% {
+    translate: 0 -5px;
+    scale: 1.15;
+  }
+}
+.entry-note {
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+/* ---- study and reading: two groups in one panel ------------------------------------------ */
+.reading .panel-body {
+  gap: 18px;
+}
+.group {
+  display: grid;
+  gap: 10px;
+}
+.group + .group {
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.group-head h3 {
+  font: 600 18px/1.2 var(--font-hand);
+}
+.group-meta {
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+.subjects {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.subject {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.subject-main {
+  flex: 1;
+  display: grid;
+}
+.subject-name {
+  min-height: 34px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 16.5px/1.35 var(--font-hand);
+}
+.subject-name:hover {
+  background: var(--wash);
+}
+.subject-meta {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.subject .btn.small {
+  white-space: nowrap;
+}
+
+/* changing the day slides the parts in from the side you moved towards */
+.faculties.slide-next {
+  animation: slide-next 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.faculties.slide-prev {
+  animation: slide-prev 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes slide-next {
+  from {
+    opacity: 0;
+    translate: 18px 0;
+  }
+}
+@keyframes slide-prev {
+  from {
+    opacity: 0;
+    translate: -18px 0;
+  }
+}

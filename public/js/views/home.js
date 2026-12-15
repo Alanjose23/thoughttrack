@@ -17,18 +17,9 @@ import { medallionIcon, symbolLabel } from '../symbols.js';
 import { mountRing } from '../components/ring.js';
 import { centreMark } from '../components/centre-mark.js';
 import { mountQuote } from '../components/quote.js';
-
-// ---- panel slots (Task 4b) ------------------------------------------------------------------
-// Task 4b: replace each stub below with an import of mountChecklist / mountReading / mountItinerary from
-// ../components/checklist.js, reading.js and itinerary.js. Same call form: mountX(el) -> { destroy() }.
-
-function panelStub(el, title) {
-  el.append(h('h2', { class: 'panel-title', id: `${el.classList[1]}-title` }, title));
-  return { destroy() {} };
-}
-const mountChecklist = (el) => panelStub(el, 'Checklist'); // Task 4b
-const mountReading = (el) => panelStub(el, 'Study and reading'); // Task 4b
-const mountItinerary = (el) => panelStub(el, 'Itinerary'); // Task 4b
+import { mountChecklist } from '../components/checklist.js';
+import { mountReading } from '../components/reading.js';
+import { mountItinerary } from '../components/itinerary.js';
 
 const panel = (name) => h('section', { class: `panel ${name}`, 'aria-labelledby': `${name}-title` });
 
