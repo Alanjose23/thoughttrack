@@ -50,7 +50,7 @@ Open `demo/dist/index.html` directly, or host it anywhere. A small orange pill i
 | `DB_PATH` | `data/app.db` | Where the SQLite file lives. |
 | `SAMPLE_DATA` | `true` | Fill a brand-new database with sample entries. `false` starts empty. |
 
-Keep `HOST` at `127.0.0.1` unless you know why you are changing it. There is no login, so anyone who can reach the port can read and change everything you wrote. If you open it to a network, put your own protection in front of it.
+Keep `HOST` at `127.0.0.1` unless you know why you are changing it. There is no login, so anyone who can reach the port can read and change everything you wrote. If you open it to a network, put your own protection in front of it. While `HOST` is a loopback address the API answers only to `localhost`, `127.0.0.1` and `[::1]` Host headers, and refuses writes that carry another site's `Origin`, so a web page can't reach your journal through your browser.
 
 ## Project layout
 
@@ -58,7 +58,7 @@ Keep `HOST` at `127.0.0.1` unless you know why you are changing it. There is no 
 server/           Node and Express 5 server (the only runtime dependency)
   index.js          checks the Node version, then imports start.js
   start.js          opens the database, seeds a new one, listens
-  app.js            the Express app: JSON body, /api routers, static files, JSON errors
+  app.js            the Express app: Host and Origin check, JSON body, /api routers, static files, JSON errors
   config.js         the environment variables above
   db.js             opens SQLite (WAL, foreign keys) and runs migrations
   migrations.js     the append-only list of schema changes
@@ -82,6 +82,11 @@ public/           the app: plain HTML, CSS and JavaScript ES modules, no build s
     ui.js, util.js    dialogs, toasts, deferred delete with Undo; element helpers
     dialogs.js        symbol sheet, All thoughts, Settings
     symbols.js, icons.js
+    numbers-model.js  Your numbers: the six tiles and the chart geometry (no DOM)
+    panel-text.js     the wording of the Home panels (no DOM)
+    tally.js          how many thoughts and layers sit on each symbol
+    thought-list.js   search and sort for the All thoughts dialog
+    thought-model.js  the thought page's logic: prompts, changed layers, names, wording
     views/            home.js, thought.js, numbers.js
     components/       ring, centre-mark, quote, checklist, reading, itinerary, numbers, spiral
 demo/             the static demo: mock-api.js, shim.js, build.mjs

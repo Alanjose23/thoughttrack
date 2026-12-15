@@ -212,7 +212,8 @@ export function thoughtsRouter(db) {
 
     transaction(db, () => {
       db.prepare('DELETE FROM layers WHERE id = ?').run(id);
-      db.prepare("DELETE FROM events WHERE kind IN ('layer_added', 'insight_marked') AND ref_id = ?").run(id);
+      // Ids are reused once the newest rows go, so only events from this layer's life; a deleted thought's stay.
+      db.prepare("DELETE FROM events WHERE kind IN ('layer_added', 'insight_marked') AND ref_id = ? AND created_at >= ?").run(id, layer.created_at);
       // One row at a time, shallowest first, so UNIQUE (thought_id, depth) never breaks.
       const deeper = db.prepare('SELECT id FROM layers WHERE thought_id = ? AND depth > ? ORDER BY depth').all(layer.thought_id, layer.depth);
       for (const { id: deeperId } of deeper) db.prepare('UPDATE layers SET depth = depth - 1 WHERE id = ?').run(deeperId);

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { config } from './config.js';
 import { HttpError } from './validate.js';
 import { dataRouter } from './routes/data.js';
 import { notesRouter } from './routes/notes.js';
@@ -17,8 +18,34 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const sendError = (res, status, message) => res.status(status).json({ error: { message } });
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']); // what HOST may be
+const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']); // as a Host header's hostname
+const hostnameOf = (host) => {
+  try {
+    return new URL(`http://${host}`).hostname;
+  } catch {
+    return null;
+  }
+};
+
+// Keeps other websites out of the API. A bound-to-loopback server only answers for loopback names (a DNS rebinding
+// page reaches it under its own name), and a write from a page must come from the server's own origin.
+function guardApi(req, res, next) {
+  if (LOOPBACK_HOSTS.has(config.host) && !LOOPBACK_NAMES.has(hostnameOf(req.headers.host))) return sendError(res, 403, 'This request isn’t allowed.');
+  const origin = req.headers.origin;
+  if (origin !== undefined && !['GET', 'HEAD'].includes(req.method)) {
+    let from = null;
+    try {
+      from = new URL(origin).host;
+    } catch {} // an Origin of "null" is not ours
+    if (from !== req.headers.host) return sendError(res, 403, 'This request isn’t allowed.');
+  }
+  next();
+}
+
 export function createApp(db) {
   const app = express();
+  app.use('/api', guardApi);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'server' }));

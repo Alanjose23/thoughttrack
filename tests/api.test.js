@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { openDatabase } from '../server/db.js';
 import { seedIfNew } from '../server/seed.js';
 import { isDemo, startBackend } from './helpers.js';
@@ -47,6 +48,18 @@ test('deleting a middle layer moves deeper layers up', async () => {
   // the next layer lands below the last one, not on top of it
   const added = (await request('POST', `/api/thoughts/${thought.id}/layers`, { title: 'e' })).body;
   assert.equal(added.depth, 4);
+});
+
+test('deleting a layer whose id was reused keeps the deleted thought\u2019s history', async () => {
+  const todayCount = async () => (await stats()).activity.at(-1).count;
+  const old = await newThought({ name: 'Gone', layers: [{ title: 'old' }] });
+  await request('DELETE', `/api/thoughts/${old.id}`);
+  const afterOld = await todayCount();
+  await new Promise((resolve) => setTimeout(resolve, 5)); // the new layer must be created later than the old events
+  const fresh = await newThought({ name: 'Fresh', layers: [{ title: 'new' }] });
+  assert.equal(fresh.layers[0].id, old.layers[0].id); // ids are reused once the newest rows are gone
+  await request('DELETE', `/api/layers/${fresh.layers[0].id}`);
+  assert.equal(await todayCount(), afterOld + 1); // only thought_created for the fresh thought; the old layer_added survives
 });
 
 test('a thought can be created with layers in one call and shrink back to a seed', async () => {
@@ -609,4 +622,37 @@ test('a new database without sample data still gets the name, the flag and the q
   } finally {
     db.close();
   }
+});
+
+// Raw request, so the Host and Origin headers can be set to anything.
+const rawRequest = (method, path, headers) =>
+  new Promise((resolve, reject) => {
+    const req = http.request(new URL(path, server.baseUrl), { method, headers }, (res) => {
+      let text = '';
+      res.on('data', (chunk) => (text += chunk));
+      res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
+    });
+    req.on('error', reject).end();
+  });
+
+test('the API refuses a Host that is not a loopback name, whatever the Origin', { skip: isDemo }, async () => {
+  const refused = await rawRequest('GET', '/api/export', { Host: 'evil.example:3000' });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(refused.body, { error: { message: 'This request isn’t allowed.' } });
+  for (const host of ['localhost:3000', '127.0.0.1:3000', '[::1]:3000']) {
+    assert.equal((await rawRequest('GET', '/api/health', { Host: host })).status, 200, host);
+  }
+});
+
+test('a write that carries another site’s Origin is refused; the same origin and no Origin are fine', { skip: isDemo }, async () => {
+  const host = new URL(server.baseUrl).host;
+  const before = (await request('GET', '/api/tasks')).body.length;
+  for (const origin of ['http://evil.example', 'null']) {
+    const refused = await rawRequest('POST', '/api/tasks/clear-done', { Host: host, Origin: origin });
+    assert.equal(refused.status, 403, origin);
+    assert.deepEqual(refused.body, { error: { message: 'This request isn’t allowed.' } });
+  }
+  assert.equal((await request('GET', '/api/tasks')).body.length, before);
+  assert.equal((await rawRequest('POST', '/api/tasks/clear-done', { Host: host, Origin: `http://${host}` })).status, 200);
+  assert.equal((await rawRequest('GET', '/api/health', { Host: host, Origin: 'http://evil.example' })).status, 200); // reads carry no state change
 });
