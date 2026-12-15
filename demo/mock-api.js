@@ -4,9 +4,12 @@
 //
 // Exports
 //   createMockApi(storage) -> handle(method, path, query, body) -> { status, body }
-//       storage is { load() -> data | null, save(data) }. load() returns a copy, or null for a first run (the
-//       sample data is then seeded). handle saves after every write that succeeded. path starts with /api; query
-//       is a plain object; body is the parsed JSON (undefined when there is none).
+//       storage is { load() -> data | null, save(data), quarantine?(value) }. load() returns a copy, or null for a
+//       first run (the sample data is then seeded). Data the owner's prototype stored (arrays of notes, snake_case
+//       settings) is converted and saved back in this shape; anything else unreadable (load() may hand back the
+//       raw text) goes to quarantine(value) before the sample data is seeded, so nothing is destroyed. handle saves
+//       after every write that succeeded. path starts with /api; query is a plain object; body is the parsed JSON
+//       (undefined when there is none).
 //   emptyData()  a database with nothing in it (what the server has before it is seeded)
 //   seedData(now) the first-run data: app name, quotes and the sample data
 //
@@ -43,6 +46,29 @@ export function seedData(now = new Date()) {
     logEvent(db, e.kind, rows[e.type][e.index].id, e.amount, e.createdAt);
   }
   return db;
+}
+
+// The prototype kept notes as lists and settings as app_name / sample_data ('1' or '0'), with a seq counter.
+// Other collections have the same fields as ours.
+function fromPrototype(old) {
+  const { settings, notes, weekNotes, seq, events, ...rest } = old;
+  return {
+    ...rest,
+    settings: { appName: settings?.app_name, sampleData: settings?.sample_data === '1' },
+    dayNotes: Object.fromEntries(notes.map(({ day, ...n }) => [day, n])),
+    weekNotes: Object.fromEntries(weekNotes.map(({ week, ...n }) => [week, n])),
+    events: events.map(({ id, ...e }) => e),
+  };
+}
+
+// The database to work on: stored data in our shape, converted prototype data, or null when it is unusable.
+function adopt(stored) {
+  const old = stored?.notes !== undefined;
+  const db = old && Array.isArray(stored.notes) && Array.isArray(stored.weekNotes) && Array.isArray(stored.events) ? fromPrototype(stored) : stored;
+  const keys = Object.keys(emptyData());
+  const plain = (x, array) => (array ? Array.isArray(x) : x !== null && typeof x === 'object' && !Array.isArray(x));
+  const usable = plain(db) && keys.every((k) => plain(db[k], !['settings', 'dayNotes', 'weekNotes'].includes(k)));
+  return usable ? { db, changed: old } : null;
 }
 
 // ---- shared helpers ---------------------------------------------------------------------------
@@ -214,7 +240,8 @@ const thoughtRoutes = {
     const layer = v.found(byId(db.layers, v.idParam(params.id)), 'Layer');
     const thought = byId(db.thoughts, layer.thoughtId);
     remove(db.layers, layer);
-    db.events = db.events.filter((e) => !(['layer_added', 'insight_marked'].includes(e.kind) && e.refId === layer.id));
+    // As on the server: ids are reused, so only events from this layer's life go.
+    db.events = db.events.filter((e) => !(['layer_added', 'insight_marked'].includes(e.kind) && e.refId === layer.id && e.createdAt >= layer.createdAt));
     for (const deeper of db.layers) if (deeper.thoughtId === thought.id && deeper.depth > layer.depth) deeper.depth -= 1;
     if (layer.depth === 1) followFirstLayer(db, thought);
     thought.updatedAt = nowIso();
@@ -512,9 +539,11 @@ export function createMockApi(storage) {
       try {
         const params = Object.fromEntries(names.map((name, i) => [name, decodeURIComponent(match[i + 1])]));
         const stored = storage.load();
-        const db = stored ?? seedData();
+        const adopted = stored === null ? null : adopt(stored);
+        if (stored !== null && !adopted) storage.quarantine?.(stored);
+        const db = adopted?.db ?? seedData();
         const result = run({ db, params, query, body });
-        if (method !== 'GET' || !stored) storage.save(db); // a first run keeps its seed
+        if (method !== 'GET' || !adopted || adopted.changed) storage.save(db); // a first run keeps its seed
         return result;
       } catch (e) {
         if (e instanceof v.HttpError) return error(e.status, e.message);

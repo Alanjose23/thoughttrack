@@ -12,11 +12,18 @@ let warned = false;
 const storage = {
   load() {
     if (fallback) return structuredClone(fallback);
+    let raw = null;
     try {
-      return JSON.parse(localStorage.getItem(KEY));
+      raw = localStorage.getItem(KEY);
+      return JSON.parse(raw);
     } catch {
-      return null;
+      return raw; // unreadable text: the mock keeps it aside (quarantine) before it seeds
     }
+  },
+  quarantine(value) {
+    try {
+      localStorage.setItem(`${KEY}-corrupt`, typeof value === 'string' ? value : JSON.stringify(value));
+    } catch {} // the browser refuses to store; nothing more to do
   },
   save(data) {
     try {
