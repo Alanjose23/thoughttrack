@@ -25,12 +25,19 @@ export function text(body, key, { label = key, required = false, allowEmpty = tr
   return value;
 }
 
-export function integer(body, key, { label = key, required = false, min = 0, max = 100000 } = {}) {
-  if (!has(body, key) || body[key] === null || body[key] === '') {
+// Accepts whole numbers and strings of digits (as in query strings). With nullable, null or '' gives null.
+export function integer(body, key, { label = key, required = false, nullable = false, min = 0, max = 100000 } = {}) {
+  if (!has(body, key)) {
     if (required) throw new HttpError(400, `${label} is required.`);
     return undefined;
   }
-  const value = Number(body[key]);
+  const raw = body[key];
+  if (raw === null || raw === '') {
+    if (nullable) return null;
+    if (required) throw new HttpError(400, `${label} is required.`);
+    return undefined;
+  }
+  const value = typeof raw === 'number' ? raw : typeof raw === 'string' && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
   if (!Number.isInteger(value) || value < min || value > max) {
     throw new HttpError(400, `${label} must be a whole number from ${min} to ${max}.`);
   }
@@ -53,8 +60,11 @@ export function oneOf(body, key, choices, { label = key, required = false } = {}
 }
 
 export function date(value, label = 'day') {
-  const ok = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
-  if (!ok) throw new HttpError(400, `${label} must be a date like 2026-11-17.`);
+  const parsed = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  // Rejects unparseable dates (2026-13-45) and ones that roll over (2026-02-31).
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, `${label} must be a date like 2026-11-17.`);
+  }
   return value;
 }
 
