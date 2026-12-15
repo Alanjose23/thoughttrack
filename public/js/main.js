@@ -73,26 +73,47 @@ function brandMark() {
   );
 }
 
+// The buttons and the demo flag are built once and never replaced, so focus on them survives; only the
+// left part is rebuilt on a route change, and the app name and the flag are updated in place.
+const demoFlag = h('p', { class: 'demo-flag' }, 'Demo: changes stay in this browser');
+const actions = h('nav', { class: 'top-actions', 'aria-label': 'App' },
+  h('button', { class: 'btn ghost small', type: 'button', 'aria-label': 'All thoughts', onclick: openAllThoughts }, icons.list(18), h('span', { class: 'hide-narrow' }, 'All thoughts')),
+  h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', title: 'Settings', onclick: openSettings }, icons.gear()),
+);
+topBar.append(actions);
+
+let topBarLeft = null;
+let nameEl = null;
+
+function updateTopBar() {
+  nameEl.textContent = appName();
+  if (state.mode === 'demo') actions.before(demoFlag);
+  else demoFlag.remove();
+}
+
 function renderTopBar() {
   const onHome = (currentKey ?? parseHash(location.hash).key) === 'home';
   const now = new Date();
-  const demoFlag = state.mode === 'demo' ? h('p', { class: 'demo-flag' }, 'Demo: changes stay in this browser') : null;
-  topBar.replaceChildren(...[
-    onHome
-      ? h('p', { class: 'today' },
-          brandMark(),
-          h('span', { class: 'brand-name' }, appName()),
-          h('span', { class: 'today-date' }, longDate(now)),
-          h('span', { class: 'today-date short' }, shortDate(now)),
-        )
-      : h('a', { class: 'back-link', href: '#' }, icons.back(), brandMark(), h('span', {}, appName())),
-    demoFlag,
-    h('nav', { class: 'top-actions', 'aria-label': 'App' },
-      h('button', { class: 'btn ghost small', type: 'button', onclick: openAllThoughts }, icons.list(18), h('span', { class: 'hide-narrow' }, 'All thoughts')),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Settings', title: 'Settings', onclick: openSettings }, icons.gear()),
-    ),
-  ].filter(Boolean));
+  nameEl = h('span', { class: onHome ? 'brand-name' : null }, appName());
+  const left = onHome
+    ? h('p', { class: 'today' },
+        brandMark(),
+        nameEl,
+        h('span', { class: 'today-date' }, longDate(now)),
+        h('span', { class: 'today-date short' }, shortDate(now)),
+      )
+    : h('a', { class: 'back-link', href: '#' }, icons.back(), brandMark(), nameEl);
+  if (topBarLeft) topBarLeft.replaceWith(left);
+  else topBar.prepend(left);
+  topBarLeft = left;
+  updateTopBar();
 }
+
+// The skip link's #main would otherwise reach the router as an unknown hash.
+document.querySelector('.skip-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  main.focus();
+});
 
 // ---- router -----------------------------------------------------------------------------------
 
@@ -168,7 +189,7 @@ async function boot() {
 window.addEventListener('hashchange', () => booted && route());
 subscribe((patch) => {
   if ('settings' in patch || 'mode' in patch) {
-    renderTopBar();
+    updateTopBar();
     updateTitle();
   }
 });

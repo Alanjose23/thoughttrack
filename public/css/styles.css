@@ -399,6 +399,9 @@ main:focus-visible {
 }
 .reading {
   border-radius: var(--wobble-b);
+}
+.panel-title {
+  padding: 14px 16px 12px;
   border-bottom: 2px solid var(--rule);
   font: 500 21px/1.2 var(--font-hand);
   text-align: center;

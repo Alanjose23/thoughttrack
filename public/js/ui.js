@@ -9,8 +9,8 @@
 //   confirmDialog({ title, message, confirmLabel, danger = false })
 //                      Promise<boolean>: true only when the confirm button is pressed.
 //   toast(message, { action, error = false })
-//                      One toast at a time (a new one replaces the old). action: { label, onClick } adds a
-//                      button (such as Undo). Errors stay 7 s, others 5 s.
+//                      One toast at a time (a new one replaces the old); it shows above an open dialog too.
+//                      action: { label, onClick } adds a button (such as Undo). Errors stay 7 s, others 5 s.
 //   showError(error)   console.error it and show an error toast with its message.
 //   deferredDelete({ message, remove, restore, commit })
 //                      Delete with Undo: remove() takes the item off the screen now, a toast with Undo
@@ -51,6 +51,7 @@ export function openDialog({ title, wide = false, body, footer = [], onClose }) 
       bodyEl,
       footer.length ? h('footer', { class: 'dialog-foot' }, footer) : null,
     ),
+    h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }),
   );
 
   // Only a press that starts and ends on the backdrop closes it, so selecting text and letting go outside doesn't.
@@ -65,6 +66,7 @@ export function openDialog({ title, wide = false, body, footer = [], onClose }) 
     'close',
     () => {
       dialog.remove();
+      renderToast();
       if (opener?.isConnected) opener.focus();
       onClose?.();
     },
@@ -73,6 +75,7 @@ export function openDialog({ title, wide = false, body, footer = [], onClose }) 
 
   document.body.append(dialog);
   dialog.showModal();
+  renderToast();
   (bodyEl.querySelector('input, textarea, select') ?? dialog.querySelector('.dialog-foot button'))?.focus();
   return { el: dialog, close: () => dialog.close() };
 }
@@ -105,43 +108,54 @@ export function confirmDialog({ title, message, confirmLabel, danger = false }) 
 
 // ---- toasts -----------------------------------------------------------------------------------
 
-const host = () => document.getElementById('toast');
+// A modal dialog makes everything outside it inert and paints over it, so while one is open the toast
+// is shown in a live region inside the top-most dialog (each dialog carries an empty one), and moves
+// back to #toast when the dialog closes.
+let active = null; // { message, action, error, endsAt } while a toast is up
+let shownIn = null;
 let toastTimer;
+
+function currentHost() {
+  const dialogs = document.querySelectorAll('dialog[open]');
+  return dialogs.length ? dialogs[dialogs.length - 1].querySelector(':scope > .toast') : document.getElementById('toast');
+}
 
 function hideToast() {
   clearTimeout(toastTimer);
-  const el = host();
-  el.classList.remove('show');
+  active = null;
+  const el = shownIn;
+  el?.classList.remove('show');
   // Empty the live region once it has faded, unless another toast arrived meanwhile.
-  toastTimer = setTimeout(() => !el.classList.contains('show') && el.replaceChildren(), 300);
+  toastTimer = setTimeout(() => el && !el.classList.contains('show') && el.replaceChildren(), 300);
 }
 
-export function toast(message, { action, error = false } = {}) {
-  clearTimeout(toastTimer);
-  const el = host();
+function renderToast() {
+  const el = currentHost();
+  if (shownIn && shownIn !== el) {
+    shownIn.classList.remove('show');
+    shownIn.replaceChildren();
+  }
+  shownIn = el;
+  if (!active) return;
+  const { message, action, error } = active;
   el.replaceChildren(
     h(
       'div',
       { class: `toast-card${error ? ' error' : ''}` },
       h('span', {}, message),
       action
-        ? h(
-            'button',
-            {
-              class: 'toast-action',
-              type: 'button',
-              onclick: () => {
-                hideToast();
-                action.onClick();
-              },
-            },
-            action.label,
-          )
+        ? h('button', { class: 'toast-action', type: 'button', onclick: () => { hideToast(); action.onClick(); } }, action.label)
         : null,
     ),
   );
   el.classList.add('show');
-  toastTimer = setTimeout(hideToast, error ? 7000 : 5000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, Math.max(0, active.endsAt - Date.now()));
+}
+
+export function toast(message, { action, error = false } = {}) {
+  active = { message, action, error, endsAt: Date.now() + (error ? 7000 : 5000) };
+  renderToast();
 }
 
 export function showError(error) {
