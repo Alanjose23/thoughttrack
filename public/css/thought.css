@@ -1,1 +1,163 @@
 /* Thought page styles: the loops drawing, the layer card and the symbol picker (Task 5). */
+
+/* ---- the loops drawing (spiral.js) ----------------------------------------------------- */
+.spiral-wrap {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.spiral-box {
+  position: relative;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  aspect-ratio: 1;
+}
+.growth {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.spiral-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px 10px;
+  min-height: 1.6em;
+  margin: 0;
+  font: 500 17px/1.35 var(--font-hand);
+  text-align: center;
+}
+.spiral-caption.muted {
+  color: var(--ink-2);
+}
+.spiral-caption-depth {
+  color: var(--ink-2);
+  font: 700 14px/1.6 var(--font-ui);
+}
+.spiral-insight {
+  padding: 1px 8px;
+  font-size: 12.5px;
+}
+
+/* each layer is a circle turning around the middle point, carrying its animal */
+.growth-ring {
+  cursor: pointer;
+  transform-box: view-box;
+  transform-origin: 260px 260px;
+  animation: orbit var(--period, 30s) linear infinite;
+}
+.growth-ring:focus-visible {
+  outline: none;
+}
+.ring-hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+}
+.ring-line {
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 2.2;
+  pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: stroke-width 0.15s, stroke 0.2s;
+}
+.growth-ring.draft .ring-line {
+  stroke-dasharray: 7 8;
+}
+.growth-ring.hover .ring-line,
+.growth-ring:focus-visible .ring-line {
+  stroke-width: 3.6;
+}
+.growth-ring:focus-visible .ring-line {
+  stroke: var(--orange); /* spec 10: focus is always visible and orange */
+}
+.growth-ring.active .ring-line {
+  stroke: var(--orange);
+  stroke-width: 4;
+}
+.growth-ring .ring-line.just-grown {
+  animation: ring-grow 0.9s cubic-bezier(0.25, 1.45, 0.45, 1);
+}
+/* a new, deeper circle closes in from outside */
+@keyframes ring-grow {
+  from {
+    scale: 1.3;
+    opacity: 0;
+  }
+}
+
+.orbit-dot {
+  fill: var(--panel);
+  stroke: var(--blue);
+  stroke-width: 2.4;
+  pointer-events: none;
+  transition: fill 0.4s;
+}
+.orbit-dot.saved {
+  fill: var(--blue);
+  stroke: var(--paper);
+  stroke-width: 2.6;
+  paint-order: stroke;
+}
+.mark-num rect {
+  fill: var(--orange-wash);
+  stroke: var(--orange);
+  stroke-width: 1;
+}
+.mark-num text {
+  fill: var(--ink);
+  font-family: var(--font-ui);
+  font-weight: 700;
+}
+
+/* a layer's animal, riding its loop (faded until the layer is saved) */
+.orbit-medal .medal-rim {
+  stroke: var(--green);
+  stroke-width: 2.5;
+}
+.orbit-medal:not(.saved) {
+  opacity: 0.6;
+}
+.orbit-medal:not(.saved) .medal-rim {
+  stroke: var(--ink-3);
+  stroke-dasharray: 4 3;
+}
+.growth-ring.active .orbit-medal .medal-rim {
+  stroke: var(--orange);
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+}
+.orbit-medal-art {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.orbit-medal-art.pop {
+  animation: pop 0.8s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+/* the seed in the middle, gently breathing */
+.seed-body {
+  fill: var(--green-ink);
+}
+.seed-shine {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+.seed .seed-body {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: seed-breathe 2.6s ease-in-out infinite;
+}
+@keyframes seed-breathe {
+  50% {
+    transform: scale(1.18);
+  }
+}
