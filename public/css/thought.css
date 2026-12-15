@@ -161,3 +161,379 @@
     transform: scale(1.18);
   }
 }
+
+/* ---- the page ----------------------------------------------------------------------- */
+.thought-page {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 18px max(3vw, 16px) 64px;
+}
+.thought-head {
+  max-width: 900px;
+  margin-bottom: 18px;
+}
+.thought-title {
+  font: inherit;
+}
+.thought-name {
+  display: block;
+  width: 100%;
+  margin-left: -8px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 clamp(28px, 4.2vw, 44px)/1.1 var(--font-hand);
+  resize: none;
+  text-wrap: balance;
+}
+.thought-name:hover {
+  background: var(--wash);
+}
+.thought-name:focus-visible {
+  outline: 2px solid var(--orange);
+  background: transparent;
+}
+.thought-meta {
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+.thought-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+@media (min-width: 980px) {
+  .thought-grid {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 40px;
+  }
+  .spiral-col {
+    position: sticky;
+    top: 84px;
+  }
+}
+.spiral-col {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+/* what a layer is built on: one of the seven (in the layer card) */
+.symbol-pick {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+.symbol-pick-label {
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.symbol-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.symbol-option {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: scale 0.15s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.symbol-option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.symbol-option .medal-icon {
+  transition: opacity 0.15s;
+}
+.symbol-option:hover {
+  scale: 1.08;
+}
+/* once one is picked, the others step back */
+.symbol-options:has(input:checked) .symbol-option:not(:has(input:checked)) .medal-icon {
+  opacity: 0.5;
+}
+.symbol-options:has(input:checked) .symbol-option:not(:has(input:checked)):hover .medal-icon {
+  opacity: 1;
+}
+.symbol-option:has(input:checked) {
+  box-shadow: 0 0 0 3px var(--green);
+}
+.symbol-option:has(input:focus-visible) {
+  outline: 3px solid var(--orange);
+  outline-offset: 2px;
+}
+/* phones: all seven on one line */
+@media (max-width: 520px) {
+  .symbol-options {
+    gap: 3px;
+  }
+  .symbol-option {
+    width: 40px;
+    height: 40px;
+  }
+  .symbol-option .medal-icon {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* the layer card, with the deeper layers stacked behind it (sketch: the doubled edge) */
+.card-col {
+  padding-top: 4px;
+}
+.stack {
+  position: relative;
+  margin: 0 calc(var(--behind) * 8px) calc(var(--behind) * 8px) 0;
+}
+.stack-edge {
+  position: absolute;
+  inset: 0;
+  translate: calc(var(--k) * 8px) calc(var(--k) * 8px);
+  border: 2px solid var(--rule);
+  border-radius: var(--wobble-b);
+  background: var(--panel);
+}
+.layer-card {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 16px 16px 14px 22px;
+  border: 2px solid var(--rule);
+  border-radius: var(--wobble-a);
+  background: var(--panel);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .layer-card.from-deeper {
+    animation: from-deeper 0.34s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .layer-card.from-shallower {
+    animation: from-shallower 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+@keyframes from-deeper {
+  from {
+    opacity: 0;
+    transform: translate(16px, 16px);
+  }
+}
+@keyframes from-shallower {
+  from {
+    opacity: 0;
+    transform: translate(-10px, -10px);
+  }
+}
+.layer-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.save-state {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.layer-row.align-top {
+  align-items: flex-start;
+}
+.layer-title,
+.layer-details {
+  flex: 1;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+}
+.layer-title {
+  min-height: 48px;
+  padding: 6px 8px;
+  font: 600 clamp(20px, 2.2vw, 24px)/1.25 var(--font-hand);
+}
+.layer-details {
+  min-height: 9.5em;
+  padding: 8px;
+  font-size: 17px;
+  line-height: 1.6;
+  resize: none;
+}
+.layer-title::placeholder,
+.layer-details::placeholder {
+  color: var(--ink-3);
+  opacity: 0.7;
+}
+.layer-title:hover,
+.layer-details:hover {
+  background: var(--wash);
+}
+.layer-title:focus-visible,
+.layer-details:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 0;
+  background: transparent;
+}
+.save-thought,
+.save-layer {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  color: var(--green);
+}
+.save-thought:hover,
+.save-layer:hover {
+  color: var(--green-ink);
+  background: var(--green-wash);
+}
+.save-thought.saved-flash {
+  color: var(--paper);
+  background: var(--green);
+  transition: background 0.2s, color 0.2s;
+}
+.save-layer.spin svg {
+  animation: spin-once 0.7s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+@keyframes spin-once {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.save-state.unsaved {
+  color: var(--ink);
+}
+.save-state.unsaved::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--orange);
+  animation: blink 1.6s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.card-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.card-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.card-legend .icon {
+  color: var(--green);
+}
+.card-hint {
+  justify-self: start;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--orange-wash);
+  color: var(--ink);
+  font-size: 14px;
+}
+.card-hint:empty {
+  display: none;
+}
+.layer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 2px;
+}
+.deeper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 20px 0 14px;
+  border: 2px solid var(--green);
+  border-radius: 999px;
+  background: var(--green-wash);
+  color: var(--green-ink);
+  font: 600 19px/1 var(--font-hand);
+  cursor: pointer;
+}
+.deeper:hover {
+  border-color: var(--green-ink);
+  background: var(--green-ink);
+  color: var(--on-green);
+}
+.thought-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 36px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+/* D6: the Insight and Reached the core toggles */
+.thought-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 4px;
+}
+.thought-meta-row .thought-meta {
+  margin-top: 0;
+}
+.toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1.5px solid var(--hair-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 14px/1 var(--font-ui);
+  cursor: pointer;
+}
+.toggle-btn:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.toggle-btn[aria-pressed='true'] {
+  border-color: var(--orange);
+  background: var(--orange-wash);
+  color: var(--ink);
+}
+.toggle-btn[hidden] {
+  display: none;
+}
+@media (pointer: coarse) {
+  .toggle-btn {
+    min-height: 44px;
+  }
+}
