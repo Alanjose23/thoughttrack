@@ -291,6 +291,24 @@ async function checkItinerary(browser, base) {
     await page.waitForFunction(() => !document.querySelector('.faculties.loading') && document.querySelector('.day-label')?.textContent === 'Today');
     expect((await field('thinking').inputValue()) === 'Smoke thinking', 'today’s Thinking was lost after stepping away and back');
   });
+  await check('a Thinking note whose save fails as you leave Home is shown as unsaved, then saved on return', async () => {
+    const field = page.locator('.faculty[data-faculty="thinking"] .note-field');
+    const problems = consoleProblems.length;
+    const gone = '**/api/notes/*';
+    await page.route(gone, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+    await field.fill('Written as I left');
+    await page.locator('.center-mark').click();
+    await page.waitForSelector('.tile');
+    await page.unroute(gone); // the network is back by the time Home returns
+    await page.locator('.back-link').click();
+    await page.waitForSelector('.home .node');
+    expect((await field.inputValue()) === 'Written as I left', 'the text was lost');
+    await page.waitForFunction(() => document.querySelector('.faculty[data-faculty="thinking"] .note-state')?.textContent === 'Saved', null, { timeout: 4000 });
+    const day = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+    const saved = await (await fetch(`${base}/api/notes/${day}`)).json();
+    expect(saved.thinking === 'Written as I left', `the server has "${saved.thinking}"`);
+    consoleProblems.length = problems; // the failed request and its error toast are logged to the console on purpose
+  });
   await page.context().close();
 }
 
@@ -302,6 +320,8 @@ async function checkLeaveGuard(browser, base) {
     await page.locator('.back-link').click();
     await page.waitForSelector('dialog[open]');
     expect((await page.locator('dialog[open] h2').innerText()) === 'Save before you go?', 'the leave dialog has the wrong title');
+    const focused = await page.evaluate(() => document.activeElement?.textContent);
+    expect(focused === 'Keep editing', `the leave dialog should focus "Keep editing", not "${focused}"`);
     await page.getByRole('button', { name: 'Keep editing' }).click();
     // the router puts the address back once the dialog has answered
     await page.waitForFunction(() => location.hash === '#new-wrath' && !document.querySelector('dialog[open]'), null, { timeout: 3000 }).catch(() => {
@@ -413,6 +433,35 @@ async function checkDemo(browser) {
     expect((await subjects()).includes('Smoke Latin'), 'the subject was gone after the reload');
   });
   await page.context().close();
+
+  // What the owner's prototype left in the browser under the same key must load, and unreadable text must be kept.
+  const KEY = 'thought-tracker-demo-v4';
+  const withStored = async (value, label) => {
+    const p = await newPage(browser, { label });
+    await p.addInitScript(([key, text]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, text); }, [KEY, value]);
+    await p.goto(url);
+    await p.waitForSelector('.home .node');
+    return p;
+  };
+  await check('the demo opens data stored by the prototype and saves it in its own shape', async () => {
+    const stamp = '2026-12-01T09:00:00.000Z';
+    const proto = { seq: { subjects: 1 }, settings: { app_name: 'Prototype Mind', sample_data: '0' }, thoughts: [], layers: [], tasks: [], notes: [], weekNotes: [], subjects: [{ id: 1, name: 'Prototype Latin', minutesTotal: 5, status: 'studying', createdAt: stamp, updatedAt: stamp }], readings: [], quotes: [{ id: 1, text: 'Know thyself', author: 'Socrates' }], events: [] };
+    const p = await withStored(JSON.stringify(proto), 'demo-prototype-data');
+    const names = await p.locator('.subject-name').evaluateAll((els) => els.map((el) => el.value ?? el.textContent));
+    expect(names.includes('Prototype Latin'), 'the prototype’s subject did not load');
+    await p.getByLabel('New subject to study').fill('Added');
+    await p.keyboard.press('Enter');
+    await p.waitForFunction(() => [...document.querySelectorAll('.subject-name')].some((el) => (el.value ?? el.textContent) === 'Added'));
+    const saved = await p.evaluate((key) => JSON.parse(localStorage.getItem(key)), KEY);
+    expect(Array.isArray(saved.events) && !Array.isArray(saved.notes) && saved.settings.appName === 'Prototype Mind', 'the data was not saved back in the demo’s shape');
+    await p.context().close();
+  });
+  await check('the demo keeps unreadable stored text aside and starts from the sample data', async () => {
+    const p = await withStored('{not json', 'demo-corrupt-data');
+    expect((await p.locator('.node').count()) === 7, 'the demo did not start');
+    expect((await p.evaluate((key) => localStorage.getItem(`${key}-corrupt`), KEY)) === '{not json', 'the unreadable text was not kept');
+    await p.context().close();
+  });
 }
 
 // ---- run --------------------------------------------------------------------------------------

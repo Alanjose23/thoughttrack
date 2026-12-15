@@ -54,7 +54,7 @@ export const typedName = (text) => text.trim();
 
 export const nameChanged = (typed, savedName) => !!typedName(typed) && typedName(typed) !== (savedName ?? '');
 
-export const firstName = (typed, layers) => typedName(typed) || layers[0]?.title.trim() || 'Untitled thought';
+export const firstName = (typed, layers) => typedName(typed) || layers[0]?.title.slice(0, 120).trim() || 'Untitled thought';
 
 export function metaLine({ id, symbol, createdAt, savedLayers, coreReached, nameUnsaved }) {
   const on = symbolById(symbol)?.name;

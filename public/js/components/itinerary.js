@@ -2,22 +2,26 @@
 //
 // Exports
 //   mountItinerary(section)   fills the <section class="panel itinerary"> with its title and body and
-//                             returns { destroy() }. destroy() saves any text still waiting for its 700 ms.
+//                             returns { destroy() }. destroy() saves any text still waiting for its 700 ms; so does
+//                             closing the tab (pagehide), with a keepalive request.
 //
 // The day and its note live in the store (itineraryDay, note, dayThoughts). This panel never fetches
 // the entries itself: Home refreshes dayThoughts when it opens, and this panel redraws when it arrives.
 
 import { autosize, dayLabel, debounce, h, localDay, reducedMotion } from '../util.js';
 import { shiftDay } from '../../../shared/activity.js';
-import { api } from '../api.js';
+import { api, keepAlive } from '../api.js';
 import { state, subscribe, setState, selectItineraryDay } from '../store.js';
 import { icons } from '../icons.js';
 import { showError } from '../ui.js';
 import { entryNote, weekLabel } from '../panel-text.js';
 
+// Text whose save failed, by 'name:day', kept across visits to Home so a retry can find it.
+const unsaved = new Map();
+
 // A note field that saves 700 ms after typing stops. `name` is the note key ('thinking' or 'willing').
 function noteField(name, { placeholder, label }) {
-  const field = h('textarea', { class: 'note-field', rows: 1, 'data-autosize': true, placeholder, 'aria-label': label });
+  const field = h('textarea', { class: 'note-field', rows: 1, 'data-autosize': true, maxlength: 20000, placeholder, 'aria-label': label });
   const saveState = h('span', { class: 'note-state', 'aria-live': 'polite' });
   const savedAtKey = name === 'willing' ? 'willingUpdatedAt' : 'updatedAt';
   let day = state.note.day; // the day this text will be saved under
@@ -31,12 +35,14 @@ function noteField(name, { placeholder, label }) {
     try {
       const note = await api.notes.save(target, { [name]: text });
       dirty = field.value !== text;
+      unsaved.delete(`${name}:${target}`);
       if (target === state.itineraryDay) {
         setState({ note });
         if (!dirty) saveState.textContent = 'Saved';
       }
       return true;
     } catch (error) {
+      unsaved.set(`${name}:${target}`, text);
       saveState.textContent = 'Not saved yet';
       showError(error);
       return false;
@@ -58,6 +64,13 @@ function noteField(name, { placeholder, label }) {
     // Show the loaded note, unless you are in the middle of typing in this field.
     render() {
       day = state.note.day;
+      const lost = unsaved.get(`${name}:${day}`); // a save that failed as you left: show the text and try again
+      if (lost !== undefined && !dirty) {
+        field.value = lost;
+        dirty = true;
+        saveState.textContent = 'Not saved yet';
+        save();
+      }
       if (!dirty && document.activeElement !== field) field.value = state.note[name] ?? '';
       if (!dirty) saveState.textContent = state.note[savedAtKey] ? 'Saved' : '';
       requestAnimationFrame(() => autosize(field));
@@ -158,11 +171,16 @@ export function mountItinerary(section) {
   willing.render();
   paintCount();
 
+  // Closing the tab within the 700 ms of typing must not lose the text; keepalive lets the save outlive the page.
+  const flushAll = () => { thinking.flush(); willing.flush(); };
+  const onPageHide = () => { keepAlive(true); flushAll(); };
+  window.addEventListener('pagehide', onPageHide);
+
   return {
     destroy() {
       unsubscribe();
-      thinking.flush();
-      willing.flush();
+      window.removeEventListener('pagehide', onPageHide);
+      flushAll();
     },
   };
 }

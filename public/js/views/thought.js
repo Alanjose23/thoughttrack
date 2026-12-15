@@ -462,6 +462,7 @@ export function renderThought(main, { id, symbol }) {
         title: 'Save before you go?',
         body: h('p', { class: 'dialog-text' }, 'Some of this thought isn’t saved yet.'),
         footer: [discard, keep, save],
+        focus: keep, // a stray Space or Enter must not throw the writing away
         onClose: () => resolve(answer),
       });
     });

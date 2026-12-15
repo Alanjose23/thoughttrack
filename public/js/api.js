@@ -3,7 +3,9 @@
 // "Can't reach the server…" when the request never arrived. The viewer's time zone (`tz`) is
 // added where the server needs it (stats, thoughts-of-day).
 //
-// Export: api (an object of functions, one per endpoint) and exportUrl.
+// Export: api (an object of functions, one per endpoint), exportUrl and keepAlive.
+//   keepAlive(on)  while on, every request is sent with fetch's keepalive flag, so a save started as the page
+//                  is closing (pagehide) still reaches the server. Switch it off again on pageshow.
 //   api.health()                              -> { ok, mode }
 //   api.settings.get() / .update({ appName?, sampleData? })
 //   api.stats(days = 14)                      -> the stats object
@@ -29,11 +31,15 @@ import { viewerTimeZone } from './util.js';
 const BASE = '/api';
 const UNREACHABLE = 'Can’t reach the server. Check that it’s running (npm start), then try again.';
 
+let keepalive = false;
+export const keepAlive = (on) => { keepalive = on; };
+
 async function request(path, { method = 'GET', body } = {}) {
   let response;
   try {
     response = await fetch(BASE + path, {
       method,
+      keepalive,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

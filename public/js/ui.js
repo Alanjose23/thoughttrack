@@ -1,11 +1,12 @@
 // Dialogs, toasts, deferred delete with Undo, and the small feedback effects.
 //
 // Exports
-//   openDialog({ title, wide = false, body, footer = [], onClose })
+//   openDialog({ title, wide = false, body, footer = [], focus, onClose })
 //                      A NEW native <dialog> each time, opened modally. body: a Node or an array of Nodes;
 //                      footer: an array of buttons. Escape, the × button and a click on the backdrop close it.
-//                      Focus goes to the first field in body, otherwise the first footer button; on close it
-//                      returns to whatever had focus before. Returns { el, close }. onClose() runs after it closes.
+//                      Focus goes to `focus` (an element in the dialog) when given, else the first field in body,
+//                      otherwise the first footer button; on close it returns to whatever had focus before.
+//                      Returns { el, close }. onClose() runs after it closes.
 //   confirmDialog({ title, message, confirmLabel, danger = false })
 //                      Promise<boolean>: true only when the confirm button is pressed.
 //   toast(message, { action, error = false })
@@ -28,12 +29,13 @@
 
 import { h, reducedMotion } from './util.js';
 import { icons } from './icons.js';
+import { keepAlive } from './api.js';
 
 // ---- dialogs ----------------------------------------------------------------------------------
 
 let dialogCount = 0;
 
-export function openDialog({ title, wide = false, body, footer = [], onClose }) {
+export function openDialog({ title, wide = false, body, footer = [], focus, onClose }) {
   const opener = document.activeElement;
   const titleId = `dialog-title-${++dialogCount}`;
   const dialog = h('dialog', { class: wide ? 'wide' : null, 'aria-labelledby': titleId });
@@ -76,7 +78,7 @@ export function openDialog({ title, wide = false, body, footer = [], onClose }) 
   document.body.append(dialog);
   dialog.showModal();
   renderToast();
-  (bodyEl.querySelector('input, textarea, select') ?? dialog.querySelector('.dialog-foot button'))?.focus();
+  (focus ?? bodyEl.querySelector('input, textarea, select') ?? dialog.querySelector('.dialog-foot button'))?.focus();
   return { el: dialog, close: () => dialog.close() };
 }
 
@@ -197,7 +199,12 @@ export function deferredDelete({ message, remove, restore, commit }) {
   });
 }
 
-window.addEventListener('pagehide', flushDeletes);
+// keepalive lets the delete's request outlive the page.
+window.addEventListener('pagehide', () => {
+  keepAlive(true);
+  flushDeletes();
+});
+window.addEventListener('pageshow', () => keepAlive(false)); // back from the bfcache
 
 // ---- feedback effects -------------------------------------------------------------------------
 

@@ -45,6 +45,8 @@ test('a new thought is named by the typed name, layer 1’s title, or Untitled t
   assert.equal(firstName(' Mine ', [{ title: 'T' }]), 'Mine');
   assert.equal(firstName('', [{ title: ' T ' }]), 'T');
   assert.equal(firstName('', [{ title: '' }]), 'Untitled thought');
+  assert.equal(firstName('', [{ title: 'x'.repeat(200) }]), 'x'.repeat(120)); // the server allows 120
+  assert.equal(firstName('', [{ title: `${'x'.repeat(119)} y` }]), 'x'.repeat(119));
 });
 
 test('the meta line wording', () => {
