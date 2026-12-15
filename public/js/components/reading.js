@@ -198,7 +198,7 @@ export function mountReading(section) {
                   h('ul', {}, finished.map((book) => h('li', {}, bookHead(book, book.finishedAt ? h('span', { class: 'book-when' }, monthDay(book.finishedAt)) : null)))),
                 )
               : null,
-          ]
+          ].filter(Boolean)
         : [h('p', { class: 'empty-note' }, 'Add what you’re reading and log pages as you go.')]),
     );
     if (focused) books.querySelector(`[data-focus="${focused}"]`)?.focus();

@@ -72,7 +72,7 @@ export function mountQuote(el) {
         figure.replaceChildren(h('blockquote', { class: 'quote-empty' }, 'Add a favorite line in Settings and it will live here.'));
         return;
       }
-      figure.replaceChildren(picker());
+      figure.replaceChildren(...[picker()].filter(Boolean)); // picker() is null for a single quote
       show(Math.min(picked ?? quoteIndex(quotes.length), quotes.length - 1));
     },
   };
