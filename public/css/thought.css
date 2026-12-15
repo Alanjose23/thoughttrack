@@ -80,6 +80,10 @@
   stroke: var(--orange);
   stroke-width: 4;
 }
+.growth-ring.active:focus-visible .ring-line {
+  stroke-width: 6.5; /* the line is already orange, so focus shows as a thicker, glowing line */
+  filter: drop-shadow(0 0 3px var(--orange));
+}
 .growth-ring .ring-line.just-grown {
   animation: ring-grow 0.9s cubic-bezier(0.25, 1.45, 0.45, 1);
 }

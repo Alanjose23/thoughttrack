@@ -52,7 +52,7 @@ export function renderThought(main, { id, symbol }) {
   let closed = false;
   let skipGuard = false; // set once the thought is deleted: nothing left to protect
   let queue = Promise.resolve();
-  let routeHash = id == null ? (symbol ? `#new-${symbol}` : '#new') : `#thought-${id}`;
+  let routeHash = location.hash; // the router rendered this view from it (so `#new-dragon` stays as typed)
   let deferredRoute = null; // the new address, when the thought was created while a leave was under way
 
   const page = h('div', { class: 'thought-page' }, h('p', { class: 'loading-note' }, 'Opening thought…'));
@@ -199,22 +199,26 @@ export function renderThought(main, { id, symbol }) {
     }
     if (closed) return;
     afterSave();
-    if (added) spiral.grow(depthOf(layer));
+    spiral.grow(depthOf(layer)); // every spiral save replays ring-grow (spec 7)
     toast(added ? `Layer ${depthOf(layer)} saved. The thought grew a ring.` : `Layer ${depthOf(layer)} saved.`);
     refreshList();
   }
 
   async function saveWholeThought(button) {
-    const added = [];
+    const written = [];
     await enqueue(async () => {
       await ensureCreated();
       await persistName();
       await persistCore();
-      for (const layer of thought.layers) if (layerChanged(layer) && (await persistLayer(layer))) added.push(layer);
+      for (const layer of thought.layers) {
+        if (!layerChanged(layer)) continue;
+        await persistLayer(layer);
+        written.push(layer);
+      }
     });
     if (closed) return;
     afterSave();
-    if (added.length) spiral.grow(depthOf(added[added.length - 1]));
+    written.forEach((layer) => spiral.grow(depthOf(layer)));
     burst(button);
     if (button) {
       button.classList.add('saved-flash');
@@ -235,7 +239,8 @@ export function renderThought(main, { id, symbol }) {
     const added = await enqueue(() => persistLayer(layer));
     if (closed) return;
     const depth = depthOf(layer);
-    if (isLast) thought.layers.push(newLayer(layer.symbol ?? thought.symbol ?? null));
+    // Re-read after the await: a second quick click must not add a second draft.
+    if (depth === thought.layers.length) thought.layers.push(newLayer(layer.symbol ?? thought.symbol ?? null));
     open(depth + 1, { focus: true });
     afterSave();
     if (added) spiral.grow(depth);
