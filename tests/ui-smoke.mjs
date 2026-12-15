@@ -1,5 +1,5 @@
 // Browser smoke test: the acceptance pass over spec section 11 (D8). Run with: npm run test:ui
-// Needs Playwright, a dev-time tool: npm install --no-save playwright (and esbuild, for the demo build).
+// Needs Playwright, a dev-time tool: npm install --no-save playwright esbuild (esbuild is for the demo build).
 // It starts the real server on a free port with a temp database and sample data, drives Chrome or Chromium
 // through every route and flow, and fails on any console error, page error or failed check.
 // Screenshots go to a temp directory, which is printed at the end.
@@ -9,6 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { numberTiles } from '../public/js/numbers-model.js';
 
 let playwright;
 try {
@@ -18,6 +19,14 @@ try {
   process.exit(1);
 }
 const { chromium } = playwright;
+
+// The demo check builds demo/dist/index.html, which needs esbuild. Say so now, not at the end of a long run.
+try {
+  await import('esbuild');
+} catch {
+  console.error('The browser test builds the demo, which needs esbuild. Install it with: npm install --no-save esbuild');
+  process.exit(1);
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inward-ui-'));
@@ -81,8 +90,8 @@ async function launchBrowser() {
       // try the next one
     }
   }
-  console.error('No browser found. Run: npx playwright install chromium (or install Google Chrome or Chromium).');
-  process.exit(1);
+  // thrown, not process.exit, so the run's finally still stops the server
+  throw new Error('No browser found. Run: npx playwright install chromium (or install Google Chrome or Chromium).');
 }
 
 async function newPage(browser, { width = 1440, height = 900, colorScheme = 'light', reducedMotion = 'no-preference', label }) {
@@ -103,6 +112,7 @@ async function open(page, base, hash = '') {
 
 // A leaked null, undefined or NaN in the visible text means a field was printed without a fallback.
 async function expectCleanText(page, where) {
+  expect(!(await page.locator('.missing').count()), `${where} shows the "can’t load" or "isn’t here" page`);
   const text = await page.locator('body').innerText();
   const leak = text.match(/\b(null|undefined|NaN)\b/);
   expect(!leak, `"${leak?.[0]}" is showing on ${where}`);
@@ -126,20 +136,23 @@ async function fillLayer(page, title) {
 
 async function sweepRoutes(browser, base, thoughtId) {
   const routes = [['home', ''], ['numbers', '#numbers'], ['new', '#new'], ['new-sloth', '#new-sloth'], ['thought', `#thought-${thoughtId}`], ['unknown-symbol', '#new-dragon']];
-  for (const width of [1440, 900, 390]) {
-    for (const colorScheme of ['light', 'dark']) {
-      const label = `${width}-${colorScheme}`;
-      const page = await newPage(browser, { width, height: width === 390 ? 844 : 900, colorScheme, label });
-      for (const [name, hash] of routes) {
-        await check(`${name} at ${width}px, ${colorScheme}`, async () => {
-          await open(page, base, hash);
-          await expectCleanText(page, `${name} at ${width}px`);
-          await page.waitForTimeout(600); // let the page entrance finish so the screenshot shows the page
-          await page.screenshot({ path: path.join(shots, `${name}-${label}.png`), fullPage: true });
-        });
-      }
-      await page.context().close();
+  const passes = [
+    ...[1440, 900, 390].flatMap((width) => ['light', 'dark'].map((colorScheme) => ({ width, colorScheme, reducedMotion: 'no-preference' }))),
+    { width: 1440, colorScheme: 'light', reducedMotion: 'reduce' },
+  ];
+  for (const { width, colorScheme, reducedMotion } of passes) {
+    const reduced = reducedMotion === 'reduce';
+    const label = `${width}-${colorScheme}${reduced ? '-reduced' : ''}`;
+    const page = await newPage(browser, { width, height: width === 390 ? 844 : 900, colorScheme, reducedMotion, label });
+    for (const [name, hash] of routes) {
+      await check(`${name} at ${width}px, ${colorScheme}${reduced ? ', reduced motion' : ''}`, async () => {
+        await open(page, base, hash);
+        await expectCleanText(page, `${name} at ${width}px`);
+        await page.waitForTimeout(600); // let the page entrance finish so the screenshot shows the page
+        await page.screenshot({ path: path.join(shots, `${name}-${label}.png`), fullPage: true });
+      });
     }
+    await page.context().close();
   }
 }
 
@@ -212,6 +225,13 @@ async function checkReducedMotion(browser, base, thoughtId) {
     expect((await nodeTransform(page, 'avarice')) === before, 'the ring moved');
     const turns = await page.locator('.node-turn').evaluateAll((els) => els.map((el) => el.getAttribute('transform') ?? ''));
     expect(turns.length === 7 && turns.every((t) => t === ''), `animals are tilted: ${turns.join(' | ')}`);
+    // a positive control: with normal motion the same selectors must find turning loops, or the check proves nothing
+    const moving = await newPage(browser, { label: 'motion-control' });
+    await open(moving, base, `#thought-${thoughtId}`);
+    const turning = await moving.locator('.growth-ring').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
+    const tiltedWithMotion = await moving.locator('.orbit-medal-art').evaluateAll((els) => els.filter((el) => /rotate\(\s*-?[1-9]/.test(el.getAttribute('transform') ?? '')).length);
+    await moving.context().close();
+    expect(turning > 0 || tiltedWithMotion > 0, 'with normal motion no loop turns or tilts, so the reduced-motion check below cannot be trusted');
     await open(page, base, `#thought-${thoughtId}`);
     const spinning = await page.locator('.growth-ring').evaluateAll((els) => els.filter((el) => getComputedStyle(el).animationName !== 'none').length);
     expect(spinning === 0, `${spinning} loops are still turning`);
@@ -235,7 +255,12 @@ async function checkNumbers(browser, base) {
     const final = await values();
     expect(early.join() !== final.join(), `the tiles did not count up: ${early.join(' ')} then ${final.join(' ')}`);
     expect(final.every((value) => /^[\d.,]+$/.test(value.trim())), `unexpected tile values: ${final.join(' ')}`);
-    expect(Number(final[0]) > 0, 'Thoughts should be above zero with the sample data');
+    const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const stats = await (await fetch(`${base}/api/stats?days=14&tz=${encodeURIComponent(tz)}`)).json();
+    const expected = numberTiles(stats).map((tile) => tile.value);
+    const shown = final.map((value) => Number(value.replace(/,/g, '')));
+    expect(shown.every((value, i) => Math.abs(value - expected[i]) < 0.05), `the tiles settled on ${shown.join(', ')} but the stats say ${expected.join(', ')}`);
+    expect(expected[0] > 0, 'Thoughts should be above zero with the sample data');
     expect((await page.locator('svg .bar').count()) > 0, 'the activity bars are missing');
     await page.locator('.back-link').click();
     await page.waitForFunction(() => location.hash === '' || location.hash === '#');

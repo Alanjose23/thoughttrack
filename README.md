@@ -22,10 +22,10 @@ A new database starts with sample entries so the screens have something to show.
 
 `npm run test:ui` is a smoke test in a real browser. It starts the server on a free port with a temporary database, visits every page at 1440, 900 and 390 px wide in light and dark, walks through the main flows, and fails on any console error. It saves screenshots to a temporary folder and prints where.
 
-Playwright is a dev-time tool and is not a dependency, so install it when you want the test:
+Playwright is a dev-time tool and is not a dependency, so install it when you want the test. The test also builds the demo, so it needs esbuild too:
 
 ```bash
-npm install --no-save playwright
+npm install --no-save playwright esbuild
 npx playwright install chromium     # or have Google Chrome or Chromium installed
 npm run test:ui
 ```
