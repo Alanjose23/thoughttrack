@@ -1,0 +1,19 @@
+{
+  "name": "inward",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A private journal for examining your thoughts, one layer at a time.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch-path=server --watch-path=shared server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/**/*.test.js\"",
+    "db:reset": "node -e \"for (const f of ['','-wal','-shm']) require('fs').rmSync('data/app.db'+f,{force:true})\"",
+    "build:demo": "node demo/build.mjs",
+    "test:ui": "node tests/ui-smoke.mjs"
+  },
+  "dependencies": {
+    "express": "^5"
+  }
+}
