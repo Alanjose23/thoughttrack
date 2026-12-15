@@ -1,9 +1,10 @@
 // Thoughts and their layers (spec 8.1, 8.3). Mounted at /api by app.js.
 // Routes: /thoughts (GET, POST), /thoughts/:id (GET, PATCH, DELETE), /thoughts/:id/layers (POST),
-//         /layers/:id (PATCH, DELETE).
+//         /layers/:id (PATCH, DELETE), /thoughts-of-day (GET).
 import { Router } from 'express';
 import { nowIso, transaction } from '../db.js';
 import { logEvent, undoEvent } from '../events.js';
+import { dayFormatter } from '../../shared/activity.js';
 import * as v from '../validate.js';
 
 const toLayer = (row) => ({
@@ -41,9 +42,6 @@ function withSummary(thought, layers) {
   };
 }
 
-// URL ids that aren't whole numbers can't match a row, so they read as "not found".
-const idParam = (value) => (/^\d+$/.test(value) ? Number(value) : -1);
-
 export function thoughtsRouter(db) {
   const router = Router();
 
@@ -75,14 +73,40 @@ export function thoughtsRouter(db) {
     symbol: v.symbol(body),
   });
 
-  router.get('/thoughts', (req, res) => {
+  const summaries = (thoughtRows) => {
     const layersByThought = new Map();
     for (const row of db.prepare('SELECT * FROM layers ORDER BY depth').all()) {
       if (!layersByThought.has(row.thought_id)) layersByThought.set(row.thought_id, []);
       layersByThought.get(row.thought_id).push(toLayer(row));
     }
-    const rows = db.prepare('SELECT * FROM thoughts ORDER BY updated_at DESC, id DESC').all();
-    res.json(rows.map((row) => withSummary(toThought(row), layersByThought.get(row.id) ?? [])));
+    return thoughtRows.map((row) => withSummary(toThought(row), layersByThought.get(row.id) ?? []));
+  };
+
+  router.get('/thoughts', (req, res) => {
+    res.json(summaries(db.prepare('SELECT * FROM thoughts ORDER BY updated_at DESC, id DESC').all()));
+  });
+
+  // Thoughts started that local day, or with a layer written or changed that day, latest activity first.
+  router.get('/thoughts-of-day', (req, res) => {
+    const day = v.date(req.query.day, 'day');
+    const dayOf = dayFormatter(v.timeZone(req.query.tz));
+    const activity = new Map(); // thought id -> { at, started }
+    const note = (id, at, started = false) => {
+      if (dayOf(at) !== day) return;
+      const seen = activity.get(id);
+      activity.set(id, { at: !seen || at > seen.at ? at : seen.at, started: started || (seen?.started ?? false) });
+    };
+    for (const row of db.prepare('SELECT id, created_at FROM thoughts').all()) note(row.id, row.created_at, true);
+    for (const row of db.prepare('SELECT thought_id, created_at, updated_at FROM layers').all()) {
+      note(row.thought_id, row.created_at);
+      note(row.thought_id, row.updated_at);
+    }
+    const rows = db.prepare('SELECT * FROM thoughts').all().filter((row) => activity.has(row.id));
+    const list = summaries(rows).map((thought) => {
+      const { at, started } = activity.get(thought.id);
+      return { ...thought, startedThatDay: started, lastActivityAt: at };
+    });
+    res.json(list.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt) || b.id - a.id));
   });
 
   router.post('/thoughts', (req, res) => {
@@ -108,13 +132,13 @@ export function thoughtsRouter(db) {
   });
 
   router.get('/thoughts/:id', (req, res) => {
-    const id = idParam(req.params.id);
+    const id = v.idParam(req.params.id);
     v.found(thoughtRow(id), 'Thought');
     res.json(fullThought(id));
   });
 
   router.patch('/thoughts/:id', (req, res) => {
-    const id = idParam(req.params.id);
+    const id = v.idParam(req.params.id);
     v.found(thoughtRow(id), 'Thought');
     const name = v.text(req.body, 'name', { label: 'Name', allowEmpty: false, max: 120 });
     const symbol = v.symbol(req.body);
@@ -135,14 +159,14 @@ export function thoughtsRouter(db) {
   });
 
   router.delete('/thoughts/:id', (req, res) => {
-    const id = idParam(req.params.id);
+    const id = v.idParam(req.params.id);
     v.found(thoughtRow(id), 'Thought');
     db.prepare('DELETE FROM thoughts WHERE id = ?').run(id); // layers go with it (ON DELETE CASCADE)
     res.status(204).end();
   });
 
   router.post('/thoughts/:id/layers', (req, res) => {
-    const thoughtId = idParam(req.params.id);
+    const thoughtId = v.idParam(req.params.id);
     v.found(thoughtRow(thoughtId), 'Thought');
     const fields = readLayerFields(req.body);
 
@@ -158,7 +182,7 @@ export function thoughtsRouter(db) {
   });
 
   router.patch('/layers/:id', (req, res) => {
-    const id = idParam(req.params.id);
+    const id = v.idParam(req.params.id);
     const layer = v.found(db.prepare('SELECT * FROM layers WHERE id = ?').get(id), 'Layer');
     const { title, details, symbol } = readLayerFields(req.body);
     const isInsight = v.boolean(req.body, 'isInsight', { label: 'isInsight' });
@@ -183,7 +207,7 @@ export function thoughtsRouter(db) {
   });
 
   router.delete('/layers/:id', (req, res) => {
-    const id = idParam(req.params.id);
+    const id = v.idParam(req.params.id);
     const layer = v.found(db.prepare('SELECT * FROM layers WHERE id = ?').get(id), 'Layer');
 
     transaction(db, () => {

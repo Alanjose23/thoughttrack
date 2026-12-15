@@ -1,6 +1,8 @@
 // Input helpers that throw HttpError(400) with a readable message (spec 8.3).
 // text, integer, boolean, oneOf and symbol read body[key] and return undefined when it is absent, so PATCH can skip it.
 // date(value, label) checks a single value such as a URL parameter.
+// idParam(value) reads a URL id; ids that aren't whole numbers can't match a row, so they read as "not found".
+// timeZone(value) reads a tz query parameter: anything missing or not text is UTC (D9).
 // found(row, 'Thought') throws HttpError(404, 'Thought not found.') when there is no row.
 import { SYMBOL_IDS } from '../shared/symbols.js';
 
@@ -79,3 +81,7 @@ export function found(row, what) {
   if (!row) throw new HttpError(404, `${what} not found.`);
   return row;
 }
+
+export const idParam = (value) => (/^\d+$/.test(value) ? Number(value) : -1);
+
+export const timeZone = (value) => (typeof value === 'string' && value ? value : 'UTC');

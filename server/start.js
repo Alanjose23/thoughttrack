@@ -2,8 +2,10 @@
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { openDatabase } from './db.js';
+import { seedIfNew } from './seed.js';
 
 const db = openDatabase(config.dbPath);
+seedIfNew(db, { withSampleData: config.sampleData });
 const server = createApp(db).listen(config.port, config.host, () => {
   console.log(`Inward is running at http://${config.host}:${config.port}`);
 });

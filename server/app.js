@@ -3,6 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { HttpError } from './validate.js';
+import { dataRouter } from './routes/data.js';
+import { notesRouter } from './routes/notes.js';
+import { quotesRouter } from './routes/quotes.js';
+import { readingsRouter } from './routes/readings.js';
+import { settingsRouter } from './routes/settings.js';
+import { statsRouter } from './routes/stats.js';
+import { subjectsRouter } from './routes/subjects.js';
+import { tasksRouter } from './routes/tasks.js';
 import { thoughtsRouter } from './routes/thoughts.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -14,7 +22,9 @@ export function createApp(db) {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'server' }));
-  app.use('/api', thoughtsRouter(db));
+  for (const router of [thoughtsRouter, tasksRouter, notesRouter, subjectsRouter, readingsRouter, quotesRouter, settingsRouter, statsRouter, dataRouter]) {
+    app.use('/api', router(db));
+  }
   app.use('/api', (req, res) => sendError(res, 404, 'No such API route.'));
 
   app.use(express.static(path.join(root, 'public')));

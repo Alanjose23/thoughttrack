@@ -1,5 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { openDatabase } from '../server/db.js';
+import { seedIfNew } from '../server/seed.js';
 import { startTestServer } from './helpers.js';
 
 let server;
@@ -229,4 +231,385 @@ test('exploredCount counts only layers with a title or details', async () => {
   const row = (await request('GET', '/api/thoughts')).body.find((t) => t.id === thought.id);
   assert.equal(row.layerCount, 4);
   assert.equal(row.exploredCount, 2);
+});
+
+// ---- tasks, notes, subjects, readings, quotes, settings, numbers, export and erase ----
+
+const stats = async (query = '?tz=UTC') => (await request('GET', `/api/stats${query}`)).body;
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+const rejects = async (method, path, body, status, message) => {
+  const result = await request(method, path, body);
+  assert.equal(result.status, status, `${method} ${path}`);
+  assert.deepEqual(result.body, { error: { message } });
+};
+
+test('insights and the core show up in the list and the numbers', async () => {
+  const before = await stats();
+  const thought = await newThought({ name: 'Counted', layers: [{ title: 'a' }, { title: 'b' }, { title: 'c' }] });
+  await request('PATCH', `/api/layers/${thought.layers[1].id}`, { isInsight: true });
+  await request('PATCH', `/api/thoughts/${thought.id}`, { coreReached: true });
+
+  const after = await stats();
+  assert.equal(after.thoughts.total, before.thoughts.total + 1);
+  assert.equal(after.thoughts.newThisWeek, before.thoughts.newThisWeek + 1);
+  assert.equal(after.thoughts.coresReached, before.thoughts.coresReached + 1);
+  assert.equal(after.layers.total, before.layers.total + 3);
+  assert.equal(after.insights.total, before.insights.total + 1);
+  assert.equal(after.layers.deepest.depth >= 3, true);
+
+  await request('PATCH', `/api/layers/${thought.layers[1].id}`, { isInsight: false });
+  await request('PATCH', `/api/thoughts/${thought.id}`, { coreReached: false });
+  const undone = await stats();
+  assert.equal(undone.insights.total, before.insights.total);
+  assert.equal(undone.thoughts.coresReached, before.thoughts.coresReached);
+});
+
+test('stats has the documented shape, checks days and falls back to UTC for a bad time zone', async () => {
+  const body = await stats('?tz=Europe/London&days=3');
+  assert.deepEqual(Object.keys(body), ['today', 'thoughts', 'layers', 'insights', 'tasks', 'study', 'reading', 'streak', 'activity']);
+  assert.deepEqual(Object.keys(body.layers.deepest), ['thoughtId', 'name', 'depth']);
+  assert.equal(body.activity.length, 3);
+  assert.equal(body.activity.at(-1).day, body.today);
+  assert.equal((await stats('?tz=Nowhere/Land')).today, todayUtc());
+  assert.equal((await stats('')).today, todayUtc());
+  for (const days of ['0', '91', 'abc', '2.5']) {
+    await rejects('GET', `/api/stats?days=${days}`, undefined, 400, 'days must be a whole number from 1 to 90.');
+  }
+});
+
+test('tasks are ordered by position; ticking and un-ticking changes done today; clearing keeps the history', async () => {
+  const before = await stats();
+  const first = (await request('POST', '/api/tasks', { text: '  Walk  ' })).body;
+  const second = (await request('POST', '/api/tasks', { text: 'Read' })).body;
+  assert.equal(first.text, 'Walk');
+  assert.equal(first.done, false);
+  assert.equal(second.position, first.position + 1);
+  assert.deepEqual((await request('GET', '/api/tasks')).body.slice(-2).map((t) => t.id), [first.id, second.id]);
+  assert.equal((await stats()).tasks.open, before.tasks.open + 2);
+
+  const ticked = (await request('PATCH', `/api/tasks/${first.id}`, { done: true })).body;
+  assert.equal(ticked.done, true);
+  assert.ok(ticked.doneAt);
+  await request('PATCH', `/api/tasks/${first.id}`, { done: true }); // ticking twice counts once
+  const afterTick = await stats();
+  assert.equal(afterTick.tasks.doneToday, before.tasks.doneToday + 1);
+  assert.equal(afterTick.tasks.open, before.tasks.open + 1);
+
+  const unticked = (await request('PATCH', `/api/tasks/${first.id}`, { done: false })).body;
+  assert.equal(unticked.doneAt, null);
+  assert.equal((await stats()).tasks.doneToday, before.tasks.doneToday);
+
+  await request('PATCH', `/api/tasks/${first.id}`, { done: true });
+  const cleared = await request('POST', '/api/tasks/clear-done');
+  assert.equal(cleared.status, 200);
+  assert.ok(cleared.body.deleted >= 1);
+  const ids = (await request('GET', '/api/tasks')).body.map((t) => t.id);
+  assert.ok(!ids.includes(first.id) && ids.includes(second.id));
+  assert.equal((await stats()).tasks.doneToday, before.tasks.doneToday + 1); // the event survives
+  assert.equal((await request('DELETE', `/api/tasks/${second.id}`)).status, 204);
+});
+
+test('task input is checked', async () => {
+  const task = (await request('POST', '/api/tasks', { text: 'Keep' })).body;
+  await rejects('POST', '/api/tasks', {}, 400, 'Task is required.');
+  await rejects('POST', '/api/tasks', { text: 'x'.repeat(201) }, 400, 'Task must be 200 characters or fewer.');
+  await rejects('PATCH', `/api/tasks/${task.id}`, { text: ' ' }, 400, "Task can't be empty.");
+  await rejects('PATCH', `/api/tasks/${task.id}`, { done: 'yes' }, 400, 'done must be true or false.');
+  await rejects('PATCH', '/api/tasks/99999', {}, 404, 'Task not found.');
+  await rejects('DELETE', '/api/tasks/99999', undefined, 404, 'Task not found.');
+  assert.equal((await request('PATCH', `/api/tasks/${task.id}`, { text: 'Kept' })).body.text, 'Kept');
+});
+
+test('Thinking is kept per day and Willing per week, and a malformed day is a 400', async () => {
+  const empty = (await request('GET', '/api/notes/2026-11-18')).body; // a Wednesday
+  assert.deepEqual(empty, { day: '2026-11-18', thinking: '', updatedAt: null, week: '2026-11-16', willing: '', willingUpdatedAt: null });
+
+  const saved = await request('PUT', '/api/notes/2026-11-18', { thinking: '  Wednesday thoughts\n', willing: 'This week I will' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.thinking, '  Wednesday thoughts\n'); // not trimmed
+  assert.ok(saved.body.updatedAt && saved.body.willingUpdatedAt);
+
+  const sameWeek = (await request('GET', '/api/notes/2026-11-22')).body; // the Sunday
+  assert.equal(sameWeek.thinking, '');
+  assert.equal(sameWeek.willing, 'This week I will');
+  assert.equal((await request('GET', '/api/notes/2026-11-23')).body.willing, ''); // next Monday
+
+  await request('PUT', '/api/notes/2026-11-18', { thinking: 'Only thinking changes' });
+  const kept = (await request('GET', '/api/notes/2026-11-18')).body;
+  assert.equal(kept.thinking, 'Only thinking changes');
+  assert.equal(kept.willing, 'This week I will');
+
+  const message = 'day must be a date like 2026-11-17.';
+  await rejects('GET', '/api/notes/yesterday', undefined, 400, message);
+  await rejects('GET', '/api/notes/2026-02-31', undefined, 400, message);
+  await rejects('PUT', '/api/notes/2026-13-45', { thinking: 'x' }, 400, message);
+  await rejects('PUT', '/api/notes/2026-11-18', { thinking: 'x'.repeat(20001) }, 400, 'Thinking note must be 20000 characters or fewer.');
+  await rejects('PUT', '/api/notes/2026-11-18', { willing: 5 }, 400, 'Willing note must be text.');
+});
+
+test('study minutes add up per subject and in the numbers', async () => {
+  const before = await stats();
+  const first = (await request('POST', '/api/subjects', { name: 'Latin' })).body;
+  const second = (await request('POST', '/api/subjects', { name: 'Botany' })).body;
+  assert.deepEqual([first.minutesTotal, first.status], [0, 'studying']);
+
+  await request('POST', `/api/subjects/${first.id}/log`, { minutes: 15 });
+  await request('POST', `/api/subjects/${first.id}/log`, { minutes: '45' });
+  const logged = await request('POST', `/api/subjects/${second.id}/log`, { minutes: 30 });
+  assert.equal(logged.status, 200);
+  assert.equal(logged.body.minutesTotal, 30);
+  const byId = async (id) => (await request('GET', '/api/subjects')).body.find((s) => s.id === id);
+  assert.equal((await byId(first.id)).minutesTotal, 60);
+  assert.equal((await stats()).study.minutesThisWeek, before.study.minutesThisWeek + 90);
+
+  // finished subjects sink below studying ones, and logging time brings one back
+  await request('PATCH', `/api/subjects/${first.id}`, { status: 'done', name: 'Latin II' });
+  let list = (await request('GET', '/api/subjects')).body;
+  assert.ok(list.findIndex((s) => s.id === second.id) < list.findIndex((s) => s.id === first.id));
+  assert.equal((await stats()).study.subjects, before.study.subjects + 1);
+  await request('POST', `/api/subjects/${first.id}/log`, { minutes: 5 });
+  list = (await request('GET', '/api/subjects')).body;
+  assert.equal(list[0].id, first.id); // studying again, and the most recently changed
+  assert.equal(list[0].status, 'studying');
+
+  assert.equal((await request('DELETE', `/api/subjects/${first.id}`)).status, 204);
+  assert.equal((await stats()).study.minutesThisWeek, before.study.minutesThisWeek + 95); // logged time still counts
+});
+
+test('subject input is checked', async () => {
+  const subject = (await request('POST', '/api/subjects', { name: 'Checked' })).body;
+  const range = 'Minutes must be a whole number from 1 to 1440.';
+  await rejects('POST', '/api/subjects', {}, 400, 'Subject is required.');
+  await rejects('POST', '/api/subjects', { name: 'x'.repeat(121) }, 400, 'Subject must be 120 characters or fewer.');
+  await rejects('PATCH', `/api/subjects/${subject.id}`, { name: '' }, 400, "Subject can't be empty.");
+  await rejects('PATCH', `/api/subjects/${subject.id}`, { status: 'paused' }, 400, 'Status must be one of: studying, done.');
+  await rejects('POST', `/api/subjects/${subject.id}/log`, {}, 400, 'Minutes is required.');
+  await rejects('POST', `/api/subjects/${subject.id}/log`, { minutes: 0 }, 400, range);
+  await rejects('POST', `/api/subjects/${subject.id}/log`, { minutes: 1441 }, 400, range);
+  await rejects('POST', `/api/subjects/${subject.id}/log`, { minutes: 1.5 }, 400, range);
+  await rejects('POST', '/api/subjects/99999/log', { minutes: 5 }, 404, 'Subject not found.');
+  await rejects('DELETE', '/api/subjects/99999', undefined, 404, 'Subject not found.');
+});
+
+test('logging pages tracks progress and finishes the book at the last page', async () => {
+  const before = await stats();
+  const book = (await request('POST', '/api/readings', { title: 'Short book', author: 'A. Writer', totalPages: 100 })).body;
+  assert.deepEqual([book.status, book.currentPage, book.finishedAt], ['reading', 0, null]);
+
+  const logged = await request('POST', `/api/readings/${book.id}/log`, { pages: 30 });
+  assert.equal(logged.status, 200);
+  assert.deepEqual([logged.body.currentPage, logged.body.status], [30, 'reading']);
+
+  const finished = (await request('POST', `/api/readings/${book.id}/log`, { pages: 500 })).body; // capped at the total
+  assert.deepEqual([finished.currentPage, finished.status], [100, 'finished']);
+  assert.ok(finished.finishedAt);
+  let now = await stats();
+  assert.equal(now.reading.pagesThisWeek, before.reading.pagesThisWeek + 100);
+  assert.equal(now.reading.booksFinished, before.reading.booksFinished + 1);
+
+  // lowering the page of a finished book puts it back to reading and takes the finish back
+  const back = (await request('PATCH', `/api/readings/${book.id}`, { currentPage: 90 })).body;
+  assert.deepEqual([back.currentPage, back.status, back.finishedAt], [90, 'reading', null]);
+  now = await stats();
+  assert.equal(now.reading.pagesThisWeek, before.reading.pagesThisWeek + 90); // the difference, -10, was logged
+  assert.equal(now.reading.booksFinished, before.reading.booksFinished);
+
+  // setting finished jumps to the last page; the page can't pass the total
+  const jumped = (await request('PATCH', `/api/readings/${book.id}`, { status: 'finished' })).body;
+  assert.deepEqual([jumped.currentPage, jumped.status], [100, 'finished']);
+  assert.equal((await request('PATCH', `/api/readings/${book.id}`, { totalPages: 80 })).body.currentPage, 80);
+  assert.equal((await request('PATCH', `/api/readings/${book.id}`, { currentPage: 9999 })).body.currentPage, 80);
+
+  assert.equal((await request('DELETE', `/api/readings/${book.id}`)).status, 204);
+  assert.equal((await stats()).reading.pagesThisWeek, before.reading.pagesThisWeek + 80); // logged pages still count
+});
+
+test('logging pages on a to-read book starts it, and a book without a total never finishes by pages', async () => {
+  const queued = (await request('POST', '/api/readings', { title: 'Queued', status: 'to-read', totalPages: '300' })).body;
+  assert.deepEqual([queued.status, queued.totalPages], ['to-read', 300]);
+  assert.equal((await request('POST', `/api/readings/${queued.id}/log`, { pages: 10 })).body.status, 'reading');
+
+  const open = (await request('POST', '/api/readings', { title: 'Open ended', totalPages: null })).body;
+  assert.equal(open.totalPages, null);
+  const after = (await request('POST', `/api/readings/${open.id}/log`, { pages: 700 })).body;
+  assert.deepEqual([after.currentPage, after.status], [700, 'reading']);
+  assert.equal((await request('PATCH', `/api/readings/${open.id}`, { status: 'finished' })).body.currentPage, 700);
+  assert.equal((await request('PATCH', `/api/readings/${open.id}`, { totalPages: '' })).body.totalPages, null);
+});
+
+test('the reading list is reading, then to-read, then finished, newest change first', async () => {
+  const make = async (title, status) => (await request('POST', '/api/readings', { title, status, totalPages: 10 })).body;
+  const a = await make('Order A', 'to-read');
+  const b = await make('Order B', 'reading');
+  const c = await make('Order C', 'reading');
+  await request('PATCH', `/api/readings/${a.id}`, { status: 'finished' });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await request('PATCH', `/api/readings/${b.id}`, { title: 'Order B2' });
+  const ours = (await request('GET', '/api/readings')).body.filter((book) => [a.id, b.id, c.id].includes(book.id));
+  assert.deepEqual(ours.map((book) => book.id), [b.id, c.id, a.id]);
+  const all = (await request('GET', '/api/readings')).body.map((book) => book.status);
+  assert.deepEqual(all, [...all].sort((x, y) => ['reading', 'to-read', 'finished'].indexOf(x) - ['reading', 'to-read', 'finished'].indexOf(y)));
+});
+
+test('book input is checked', async () => {
+  const book = (await request('POST', '/api/readings', { title: 'Checked' })).body;
+  const total = 'Total pages must be a whole number from 1 to 20000.';
+  await rejects('POST', '/api/readings', {}, 400, 'Title is required.');
+  await rejects('POST', '/api/readings', { title: 'x', author: 'x'.repeat(121) }, 400, 'Author must be 120 characters or fewer.');
+  await rejects('POST', '/api/readings', { title: 'x', totalPages: 0 }, 400, total);
+  await rejects('POST', '/api/readings', { title: 'x', totalPages: 'many' }, 400, total);
+  await rejects('POST', '/api/readings', { title: 'x', status: 'finished' }, 400, 'Status must be one of: to-read, reading.');
+  await rejects('PATCH', `/api/readings/${book.id}`, { title: '' }, 400, "Title can't be empty.");
+  await rejects('PATCH', `/api/readings/${book.id}`, { currentPage: -1 }, 400, 'Current page must be a whole number from 0 to 20000.');
+  await rejects('PATCH', `/api/readings/${book.id}`, { status: 'abandoned' }, 400, 'Status must be one of: to-read, reading, finished.');
+  await rejects('POST', `/api/readings/${book.id}/log`, {}, 400, 'Pages is required.');
+  await rejects('POST', `/api/readings/${book.id}/log`, { pages: 5001 }, 400, 'Pages must be a whole number from 1 to 5000.');
+  await rejects('POST', '/api/readings/99999/log', { pages: 5 }, 404, 'Book not found.');
+  await rejects('DELETE', '/api/readings/99999', undefined, 404, 'Book not found.');
+});
+
+test('quotes are listed in order and their length is checked', async () => {
+  const created = await request('POST', '/api/quotes', { text: '  Wonder.  ', author: 'Someone' });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body, { id: created.body.id, text: 'Wonder.', author: 'Someone' });
+  assert.equal((await request('POST', '/api/quotes', { text: 'x'.repeat(400) })).body.author, '');
+
+  const edited = await request('PATCH', `/api/quotes/${created.body.id}`, { author: 'Anon' });
+  assert.deepEqual([edited.body.text, edited.body.author], ['Wonder.', 'Anon']);
+  const ids = (await request('GET', '/api/quotes')).body.map((q) => q.id);
+  assert.deepEqual(ids, [...ids].sort((x, y) => x - y));
+
+  await rejects('POST', '/api/quotes', {}, 400, 'Quote is required.');
+  await rejects('POST', '/api/quotes', { text: 'x'.repeat(401) }, 400, 'Quote must be 400 characters or fewer.');
+  await rejects('POST', '/api/quotes', { text: 'ok', author: 'x'.repeat(121) }, 400, 'Author must be 120 characters or fewer.');
+  await rejects('PATCH', `/api/quotes/${created.body.id}`, { text: '' }, 400, "Quote can't be empty.");
+  await rejects('PATCH', '/api/quotes/99999', {}, 404, 'Quote not found.');
+  assert.equal((await request('DELETE', `/api/quotes/${created.body.id}`)).status, 204);
+  await rejects('DELETE', `/api/quotes/${created.body.id}`, undefined, 404, 'Quote not found.');
+});
+
+test('settings read and change the app name and the sample-data flag', async () => {
+  assert.deepEqual((await request('GET', '/api/settings')).body, { appName: 'Inward', sampleData: false }); // nothing seeded here
+  const renamed = await request('PATCH', '/api/settings', { appName: '  My journal  ', sampleData: true });
+  assert.deepEqual(renamed.body, { appName: 'My journal', sampleData: true });
+  assert.deepEqual((await request('PATCH', '/api/settings', { sampleData: false })).body, { appName: 'My journal', sampleData: false });
+  await rejects('PATCH', '/api/settings', { appName: '  ' }, 400, "App name can't be empty.");
+  await rejects('PATCH', '/api/settings', { appName: 'x'.repeat(41) }, 400, 'App name must be 40 characters or fewer.');
+  await rejects('PATCH', '/api/settings', { sampleData: 'no' }, 400, 'sampleData must be true or false.');
+  assert.equal((await request('GET', '/api/settings')).body.appName, 'My journal'); // failed calls changed nothing
+});
+
+test('the day’s inward thoughts list what you started or worked on', async () => {
+  const old = await newThought({ name: 'Started long ago', layers: [{ title: 'a' }] });
+  const calm = await newThought({ name: 'Untouched today', layers: [{ title: 'b' }] });
+  const long = '2026-01-10T23:30:00.000Z';
+  for (const thought of [old, calm]) {
+    server.db.prepare('UPDATE thoughts SET created_at = ?, updated_at = ? WHERE id = ?').run(long, long, thought.id);
+    server.db.prepare('UPDATE layers SET created_at = ?, updated_at = ? WHERE thought_id = ?').run(long, long, thought.id);
+  }
+  const fresh = await newThought({ name: 'Started today', layers: [{ title: 'c' }] });
+  await request('POST', `/api/thoughts/${old.id}/layers`, { title: 'worked on today' });
+
+  const today = (await request('GET', `/api/thoughts-of-day?day=${todayUtc()}&tz=UTC`)).body;
+  const byId = (id) => today.find((t) => t.id === id);
+  assert.equal(byId(fresh.id).startedThatDay, true);
+  assert.equal(byId(old.id).startedThatDay, false);
+  assert.equal(byId(old.id).layerCount, 2); // the same summary as the list
+  assert.ok(byId(old.id).lastActivityAt.startsWith(todayUtc()));
+  assert.equal(byId(calm.id), undefined);
+  assert.ok(today.findIndex((t) => t.id === old.id) < today.findIndex((t) => t.id === fresh.id)); // latest activity first
+
+  // the day is the viewer's local day: 23:30 UTC on the 10th is already the 11th in Auckland
+  const utcDay = (await request('GET', '/api/thoughts-of-day?day=2026-01-10&tz=UTC')).body;
+  assert.deepEqual(utcDay.map((t) => t.id).sort(), [calm.id, old.id].sort());
+  assert.equal(utcDay[0].startedThatDay, true);
+  const auckland = (await request('GET', '/api/thoughts-of-day?day=2026-01-11&tz=Pacific/Auckland')).body;
+  assert.deepEqual(auckland.map((t) => t.id).sort(), [calm.id, old.id].sort());
+  assert.deepEqual((await request('GET', '/api/thoughts-of-day?day=2026-01-12&tz=UTC')).body, []);
+
+  await rejects('GET', '/api/thoughts-of-day', undefined, 400, 'day must be a date like 2026-11-17.');
+  await rejects('GET', '/api/thoughts-of-day?day=today', undefined, 400, 'day must be a date like 2026-11-17.');
+});
+
+test('export is a dated download of every table', async () => {
+  const response = await fetch(`${server.baseUrl}/api/export`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-disposition'), /^attachment; filename="inward-\d{4}-\d{2}-\d{2}\.json"$/);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.tables), ['settings', 'thoughts', 'layers', 'tasks', 'day_notes', 'week_notes', 'subjects', 'readings', 'quotes', 'events']);
+  assert.equal(body.tables.thoughts.length, (await request('GET', '/api/thoughts')).body.length);
+  assert.ok(body.tables.events.length > 0);
+});
+
+test('erase needs a confirmation, deletes every entry and keeps the name and the quotes', async () => {
+  const own = await startTestServer();
+  try {
+    seedIfNew(own.db);
+    const ask = own.request;
+    assert.ok((await ask('GET', '/api/thoughts')).body.length > 0);
+    await ask('PATCH', '/api/settings', { appName: 'Kept name' });
+    const quotes = (await ask('GET', '/api/quotes')).body;
+
+    for (const body of [undefined, {}, { confirm: 'erase' }, { confirm: true }]) {
+      const result = await ask('POST', '/api/erase', body);
+      assert.equal(result.status, 400);
+      assert.equal(result.body.error.message, 'Send { "confirm": "ERASE" } to delete all entries.');
+    }
+    assert.ok((await ask('GET', '/api/thoughts')).body.length > 0); // nothing was erased yet
+
+    const erased = await ask('POST', '/api/erase', { confirm: 'ERASE' });
+    assert.deepEqual([erased.status, erased.body], [200, { erased: true }]);
+    for (const path of ['thoughts', 'tasks', 'subjects', 'readings']) assert.deepEqual((await ask('GET', `/api/${path}`)).body, []);
+    assert.equal((await ask('GET', '/api/notes/' + todayUtc())).body.thinking, '');
+    const numbers = (await ask('GET', '/api/stats?tz=UTC')).body;
+    assert.deepEqual([numbers.thoughts.total, numbers.layers.total, numbers.streak], [0, 0, { current: 0, best: 0 }]);
+    assert.equal(numbers.layers.deepest, null);
+    assert.equal(numbers.layers.averageDepth, 0);
+    assert.deepEqual((await ask('GET', '/api/quotes')).body, quotes);
+    assert.deepEqual((await ask('GET', '/api/settings')).body, { appName: 'Kept name', sampleData: false });
+    assert.equal(seedIfNew(own.db), false); // an erased database is not new
+  } finally {
+    await own.close();
+  }
+});
+
+test('the seeded sample data gives a streak of 5 and a best of 6', async () => {
+  const own = await startTestServer();
+  try {
+    assert.equal(seedIfNew(own.db), true);
+    assert.equal(seedIfNew(own.db), false); // only once
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; // the sample data is placed in local time
+    const numbers = (await own.request('GET', `/api/stats?tz=${encodeURIComponent(tz)}&days=14`)).body;
+    assert.deepEqual(numbers.streak, { current: 5, best: 6 });
+    assert.equal(numbers.activity.length, 14);
+    assert.deepEqual(numbers.thoughts, { total: 6, newThisWeek: 3, coresReached: 1 });
+    assert.deepEqual([numbers.layers.total, numbers.insights.total, numbers.layers.deepest.depth], [20, 3, 7]);
+    assert.deepEqual(numbers.tasks, { doneToday: 2, open: 2 });
+    assert.equal(numbers.study.subjects, 2);
+    assert.deepEqual([numbers.reading.booksFinished, numbers.reading.inProgress], [1, 2]);
+
+    assert.deepEqual((await own.request('GET', '/api/settings')).body, { appName: 'Inward', sampleData: true });
+    assert.equal((await own.request('GET', '/api/quotes')).body.length, 5);
+    assert.equal((await own.request('GET', '/api/quotes')).body[0].text, 'Know thyself.');
+    const thoughts = (await own.request('GET', '/api/thoughts')).body;
+    assert.deepEqual(thoughts.map((t) => t.symbol).sort(), ['avarice', 'envy', 'gluttony', 'pride', 'sloth', 'wrath']); // lust has nothing
+    const snapping = thoughts.find((t) => t.name === 'Snapping at small things');
+    assert.deepEqual([snapping.layerCount, snapping.exploredCount], [3, 2]);
+    assert.equal(thoughts.find((t) => t.name.startsWith('Why I keep')).coreReached, true);
+    assert.deepEqual((await own.request('GET', `/api/notes/${numbers.today}`)).body.willing.startsWith('Thirty minutes'), true);
+  } finally {
+    await own.close();
+  }
+});
+
+test('a new database without sample data still gets the name, the flag and the quotes', () => {
+  const db = openDatabase(':memory:');
+  try {
+    assert.equal(seedIfNew(db, { withSampleData: false }), true);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM thoughts').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM quotes').get().n, 5);
+    assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'sample_data'").get().value, '0');
+  } finally {
+    db.close();
+  }
 });
