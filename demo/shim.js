@@ -2,42 +2,13 @@
 // thought-tracker-demo-v4, D2). Bundled before the app so it is in place when the app first calls fetch.
 import { toast } from '../public/js/ui.js';
 import { createMockApi } from './mock-api.js';
+import { createStorage } from './storage.js';
 
-const KEY = 'thought-tracker-demo-v4';
 const MAX_BODY = 1024 * 1024; // as the server's express.json limit
 
-// If writing fails (quota, private mode) the data lives on in memory for this tab and the user is told once.
-let fallback = null;
-let warned = false;
-const storage = {
-  load() {
-    if (fallback) return structuredClone(fallback);
-    let raw = null;
-    try {
-      raw = localStorage.getItem(KEY);
-      return JSON.parse(raw);
-    } catch {
-      return raw; // unreadable text: the mock keeps it aside (quarantine) before it seeds
-    }
-  },
-  quarantine(value) {
-    try {
-      localStorage.setItem(`${KEY}-corrupt`, typeof value === 'string' ? value : JSON.stringify(value));
-    } catch {} // the browser refuses to store; nothing more to do
-  },
-  save(data) {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(data));
-      fallback = null;
-    } catch {
-      fallback = data;
-      if (!warned) {
-        warned = true;
-        toast('Couldn’t save in this browser. Your changes will last until you close the tab.', { error: true });
-      }
-    }
-  },
-};
+const storage = createStorage(localStorage, () =>
+  toast('Couldn’t save in this browser. Your changes will last until you close the tab.', { error: true }),
+);
 
 const handle = createMockApi(storage);
 const realFetch = window.fetch.bind(window);

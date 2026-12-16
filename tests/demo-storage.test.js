@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockApi } from '../demo/mock-api.js';
+import { createStorage, KEY } from '../demo/storage.js';
 
 const protoLayer = { id: 7, thoughtId: 3, depth: 1, title: 'Why', details: 'because', symbol: 'envy', isInsight: true, createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z' };
 const prototypeData = () => ({
@@ -76,4 +77,42 @@ test('stored data of an unknown shape is set aside, not overwritten', () => {
   const storage = textStorage(JSON.stringify({ thoughts: 'nope', notes: 5 }));
   assert.equal(call(storage, '/api/thoughts').status, 200);
   assert.deepEqual(storage.quarantined, [{ thoughts: 'nope', notes: 5 }]);
+});
+
+// A localStorage that holds strings and can be told to refuse keys.
+const fakeLocalStorage = (refuse = () => false) => {
+  const items = new Map();
+  return {
+    items,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => {
+      if (refuse(key)) throw new Error('QuotaExceededError');
+      items.set(key, value);
+    },
+  };
+};
+const corruptKeys = (ls) => [...ls.items.keys()].filter((key) => key.startsWith(`${KEY}-corrupt-`));
+const later = () => new Promise((resolve) => setTimeout(resolve, 5)); // the copy's key carries a millisecond stamp
+
+test('a second corruption is kept beside the first, not over it', async () => {
+  const ls = fakeLocalStorage();
+  const handle = createMockApi(createStorage(ls, () => {}));
+  ls.items.set(KEY, '{first');
+  handle('GET', '/api/settings', {});
+  await later();
+  ls.items.set(KEY, '{second');
+  handle('GET', '/api/settings', {});
+  assert.deepEqual(corruptKeys(ls).map((key) => ls.items.get(key)).sort(), ['{first', '{second']);
+});
+
+test('when the unreadable data can’t be set aside, the seed is held in memory and never written over it', () => {
+  const ls = fakeLocalStorage((key) => key.includes('-corrupt-'));
+  let warned = 0;
+  const handle = createMockApi(createStorage(ls, () => { warned += 1; }));
+  ls.items.set(KEY, '{not json');
+  assert.equal(handle('GET', '/api/settings', {}).status, 200);
+  assert.equal(handle('POST', '/api/thoughts', {}, { name: 'Kept in memory' }).status, 201);
+  assert.equal(ls.items.get(KEY), '{not json');
+  assert.equal(handle('GET', '/api/thoughts', {}).body.some((t) => t.name === 'Kept in memory'), true);
+  assert.equal(warned, 1);
 });
