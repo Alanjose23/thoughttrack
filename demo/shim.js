@@ -6,7 +6,8 @@ import { createStorage } from './storage.js';
 
 const MAX_BODY = 1024 * 1024; // as the server's express.json limit
 
-const storage = createStorage(localStorage, () =>
+// Reading the global throws when the browser blocks site data; storage then falls back to memory.
+const storage = createStorage((() => { try { return localStorage; } catch { return null; } })(), () =>
   toast('Couldn’t save in this browser. Your changes will last until you close the tab.', { error: true }),
 );
 

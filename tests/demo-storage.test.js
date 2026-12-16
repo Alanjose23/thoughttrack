@@ -116,3 +116,12 @@ test('when the unreadable data can’t be set aside, the seed is held in memory 
   assert.equal(handle('GET', '/api/thoughts', {}).body.some((t) => t.name === 'Kept in memory'), true);
   assert.equal(warned, 1);
 });
+
+test('with no usable localStorage (blocked site data) the demo runs from memory and warns once', () => {
+  let warned = 0;
+  const handle = createMockApi(createStorage(null, () => { warned += 1; }));
+  assert.equal(handle('GET', '/api/settings', {}).status, 200);
+  assert.equal(handle('POST', '/api/thoughts', {}, { name: 'Only in memory' }).status, 201);
+  assert.equal(handle('GET', '/api/thoughts', {}).body.some((t) => t.name === 'Only in memory'), true);
+  assert.equal(warned, 1);
+});

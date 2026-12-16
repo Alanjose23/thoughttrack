@@ -131,8 +131,9 @@ export function renderThought(main, { id, symbol }) {
   // ---- writing to the server (always inside the queue) ----------------------------------------
 
   // A written first layer goes up with the thought, so a failure can't leave a bare seed behind.
+  // Resolves the first layer when it went up with the thought.
   async function ensureCreated() {
-    if (thought.id != null) return;
+    if (thought.id != null) return null;
     const typed = nameField.value;
     const name = firstName(typed, thought.layers);
     const first = thought.layers[0];
@@ -156,6 +157,7 @@ export function renderThought(main, { id, symbol }) {
     } else {
       deferredRoute = hash; // a leave is under way: don't fight the router over the address
     }
+    return layers.length ? first : null;
   }
 
   async function persistName() {
@@ -220,13 +222,14 @@ export function renderThought(main, { id, symbol }) {
   async function saveWholeThought(button) {
     const written = [];
     await enqueue(async () => {
-      await ensureCreated();
+      const born = await ensureCreated();
+      if (born) written.push(born); // its ring still grows
       await persistName();
       await persistCore();
       for (const layer of thought.layers) {
         if (!layerChanged(layer)) continue;
         await persistLayer(layer);
-        written.push(layer);
+        if (!written.includes(layer)) written.push(layer);
       }
     });
     if (closed) return;

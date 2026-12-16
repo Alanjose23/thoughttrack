@@ -131,6 +131,7 @@ function quotesSection() {
           author.value = '';
         } finally {
           add.disabled = false;
+          text.focus(); // disabling the focused button dropped focus to the page
         }
       }),
     },
