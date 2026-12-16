@@ -115,6 +115,7 @@ function quotesSection() {
 
   const text = h('textarea', { rows: 2, maxlength: 400, placeholder: 'A line worth coming back to' });
   const author = h('input', { maxlength: 120, placeholder: 'Who said it (optional)', autocomplete: 'off' });
+  const add = h('button', { class: 'btn small', type: 'submit' }, icons.plus(16), h('span', {}, 'Add quote'));
   const form = h(
     'form',
     {
@@ -122,15 +123,20 @@ function quotesSection() {
       onsubmit: guarded(async (event) => {
         event.preventDefault();
         if (!text.value.trim()) return text.focus();
-        const quote = await api.quotes.create({ text: text.value, author: author.value });
-        setState({ quotes: [...state.quotes, quote] });
-        text.value = '';
-        author.value = '';
+        add.disabled = true; // a double-click would add the quote twice
+        try {
+          const quote = await api.quotes.create({ text: text.value, author: author.value });
+          setState({ quotes: [...state.quotes, quote] });
+          text.value = '';
+          author.value = '';
+        } finally {
+          add.disabled = false;
+        }
       }),
     },
     field('Add a quote', text),
     field('Author', author),
-    h('button', { class: 'btn small', type: 'submit' }, icons.plus(16), h('span', {}, 'Add quote')),
+    add,
   );
   return { el: h('section', {}, h('h3', {}, 'Quotes in the ring'), list, form), showQuotes };
 }

@@ -122,18 +122,23 @@ let view = null;
 let leaving = false;
 
 async function route({ force = false } = {}) {
-  const next = parseHash(location.hash);
+  let next = parseHash(location.hash);
   if (next.key === currentKey && !force) return;
 
   if (!force && view?.beforeLeave) {
     if (leaving) return; // a leave question is already open
     leaving = true;
-    const mayLeave = await view.beforeLeave();
-    leaving = false;
+    let mayLeave;
+    try {
+      mayLeave = await view.beforeLeave();
+    } finally {
+      leaving = false;
+    }
     if (!mayLeave) {
       history.replaceState(null, '', hashFor(currentKey));
       return;
     }
+    next = parseHash(location.hash); // the address can change while the question is open
   }
 
   const firstView = currentKey === null;
@@ -143,7 +148,17 @@ async function route({ force = false } = {}) {
   main.replaceChildren();
   if (!firstView) main.focus({ preventScroll: true });
   setPageTitle(next.title);
-  view = next.render(main);
+  try {
+    view = next.render(main);
+  } catch (error) {
+    view = null;
+    main.replaceChildren();
+    showError(error);
+    if (next.key !== 'home') {
+      history.replaceState(null, '', hashFor('home'));
+      return route({ force: true });
+    }
+  }
   main.classList.remove('view-enter');
   void main.offsetWidth; // restart the animation
   main.classList.add('view-enter');

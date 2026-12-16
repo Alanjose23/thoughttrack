@@ -73,6 +73,14 @@ test('a thought can be created with layers in one call and shrink back to a seed
   assert.equal(row.layerCount, 0);
 });
 
+test('creating a thought with a first layer returns the layer’s id; isInsight is set afterwards', async () => {
+  const thought = await newThought({ name: 'First save', layers: [{ title: 'Why', symbol: 'envy', isInsight: true }] });
+  const [layer] = thought.layers;
+  assert.equal(typeof layer.id, 'number');
+  assert.equal(layer.isInsight, false); // the create call ignores it, so the page follows up with a PATCH
+  assert.equal((await request('PATCH', `/api/layers/${layer.id}`, { isInsight: true })).body.isInsight, true);
+});
+
 test('each layer keeps its own symbol and the list reports layerSymbols', async () => {
   const thought = await newThought({
     name: 'Toad, goat, snake',

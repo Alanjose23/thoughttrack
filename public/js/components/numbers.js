@@ -92,6 +92,7 @@ export function mountNumbers() {
     const width = figure.clientWidth;
     const height = figure.clientHeight;
     drawnSize = `${width}x${height}`;
+    tip.classList.remove('show'); // its bar is about to be replaced
     figure.replaceChildren();
     if (!width || !height || !activity.length) return;
     const { baseline, tickY, bars } = chartLayout(activity, width, height);

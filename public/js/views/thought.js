@@ -130,13 +130,23 @@ export function renderThought(main, { id, symbol }) {
 
   // ---- writing to the server (always inside the queue) ----------------------------------------
 
+  // A written first layer goes up with the thought, so a failure can't leave a bare seed behind.
   async function ensureCreated() {
     if (thought.id != null) return;
-    const name = firstName(nameField.value, thought.layers);
-    const created = await api.thoughts.create({ name, symbol: thought.layers[0]?.symbol ?? thought.symbol ?? null });
+    const typed = nameField.value;
+    const name = firstName(typed, thought.layers);
+    const first = thought.layers[0];
+    const layers = layerChanged(first) ? [{ title: first.title, details: first.details, symbol: first.symbol ?? null }] : [];
+    const created = await api.thoughts.create({ name, symbol: first?.symbol ?? thought.symbol ?? null, layers });
     Object.assign(thought, { id: created.id, name, savedName: name, symbol: created.symbol, createdAt: created.createdAt });
-    nameField.value = name;
-    autosize(nameField);
+    if (layers.length) {
+      first.id = created.layers[0].id;
+      markSaved(first, { ...layers[0], isInsight: false });
+    }
+    if (nameField.value === typed) { // not if you typed another name while this was in flight
+      nameField.value = name;
+      autosize(nameField);
+    }
     remember(created.id, openDepth);
     markNewThought(created.symbol);
     const hash = `#thought-${created.id}`;
@@ -167,13 +177,16 @@ export function renderThought(main, { id, symbol }) {
 
   // Resolves true when it added a new layer.
   async function persistLayer(layer) {
-    await ensureCreated();
+    const isNew = layer.id == null;
     const fields = { title: layer.title, details: layer.details, symbol: layer.symbol ?? null, isInsight: layer.isInsight };
-    if (layer.id == null) {
-      const added = await api.thoughts.addLayer(thought.id, { title: fields.title, details: fields.details, symbol: fields.symbol });
-      layer.id = added.id;
-      markSaved(layer, { ...fields, isInsight: false });
-      if (fields.isInsight) {
+    await ensureCreated(); // gives layer 1 its id when it creates the thought
+    if (isNew) {
+      if (layer.id == null) {
+        const added = await api.thoughts.addLayer(thought.id, { title: fields.title, details: fields.details, symbol: fields.symbol });
+        layer.id = added.id;
+        markSaved(layer, { ...fields, isInsight: false });
+      }
+      if (fields.isInsight) { // the create and add calls don't take isInsight
         await api.layers.update(layer.id, { isInsight: true });
         markSaved(layer, fields);
       }

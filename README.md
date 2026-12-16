@@ -50,7 +50,9 @@ Open `demo/dist/index.html` directly, or host it anywhere. A small orange pill i
 | `DB_PATH` | `data/app.db` | Where the SQLite file lives. |
 | `SAMPLE_DATA` | `true` | Fill a brand-new database with sample entries. `false` starts empty. |
 
-Keep `HOST` at `127.0.0.1` unless you know why you are changing it. There is no login, so anyone who can reach the port can read and change everything you wrote. If you open it to a network, put your own protection in front of it. While `HOST` is a loopback address the API answers only to `localhost`, `127.0.0.1` and `[::1]` Host headers, and refuses writes that carry another site's `Origin`, so a web page can't reach your journal through your browser.
+Keep `HOST` at `127.0.0.1` unless you know why you are changing it. There is no login, so anyone who can reach the port can read and change everything you wrote. If you open it to a network, put your own protection in front of it. While `HOST` is a loopback address the API answers only to `localhost`, `127.0.0.1` and `[::1]` Host headers, so a web page can't reach your journal through your browser. Whatever `HOST` is, the API refuses writes whose `Origin` is not the same as the Host header.
+
+Behind a reverse proxy, set `HOST` to a non-loopback address and have the proxy preserve the Host header.
 
 ## Project layout
 

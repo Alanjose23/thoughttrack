@@ -104,6 +104,11 @@ async function newPage(browser, { width = 1440, height = 900, colorScheme = 'lig
   return page;
 }
 
+// A check that breaks something on purpose logs errors for it; drop those from `from` on, keep any other.
+function forgiveProvoked(from, pattern) {
+  for (let i = consoleProblems.length - 1; i >= from; i--) if (pattern.test(consoleProblems[i])) consoleProblems.splice(i, 1);
+}
+
 async function open(page, base, hash = '') {
   await page.goto(`${base}/${hash}`);
   await page.waitForSelector('#main :is(.home, .thought-page .thought-grid, .numbers, .missing)');
@@ -266,6 +271,19 @@ async function checkNumbers(browser, base) {
     await page.waitForFunction(() => location.hash === '' || location.hash === '#');
     await page.waitForSelector('.home');
   });
+  await check('the chart tooltip is hidden when a resize redraws the chart', async () => {
+    await page.locator('.center-mark').click();
+    await page.waitForSelector('svg .bar-hit');
+    await page.evaluate(() => [...document.querySelectorAll('svg .bar-hit')].at(-1).dispatchEvent(new PointerEvent('pointerenter'))); // no real pointer to leave
+    await page.waitForSelector('.chart-tip.show');
+    await page.evaluate(() => document.querySelector('.fig-wrap svg').setAttribute('data-old', ''));
+    await page.setViewportSize({ width: 700, height: 800 });
+    await page.waitForFunction(() => !document.querySelector('.fig-wrap svg[data-old]'), null, { timeout: 3000 }); // redrawn
+    await page.waitForTimeout(400);
+    expect(!(await page.locator('.chart-tip.show').count()), 'the tooltip is still showing after the redraw');
+    await page.locator('.back-link').click();
+    await page.waitForSelector('.home');
+  });
   await check('Enter on the centre mark opens Your numbers', async () => {
     await page.locator('.center-mark').focus();
     await page.keyboard.press('Enter');
@@ -307,7 +325,38 @@ async function checkItinerary(browser, base) {
     const day = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
     const saved = await (await fetch(`${base}/api/notes/${day}`)).json();
     expect(saved.thinking === 'Written as I left', `the server has "${saved.thinking}"`);
-    consoleProblems.length = problems; // the failed request and its error toast are logged to the console on purpose
+    forgiveProvoked(problems, /api\/notes|ERR_FAILED|Can’t reach/); // the failed request and its error toast are logged on purpose
+  });
+  await check('a Willing note that failed to save does not come back over a newer one from the same week', async () => {
+    if (new Date().getDay() === 1) return; // Monday's yesterday is another week
+    const field = page.locator('.faculty[data-faculty="willing"] .note-field');
+    const settled = () => page.waitForFunction(() => !document.querySelector('.faculties.loading') && document.querySelector('.day-label')?.textContent !== 'Today', null, { timeout: 5000 });
+    const problems = consoleProblems.length;
+    const gone = '**/api/notes/*';
+    // The save started as Home closed fails only after Home is back, so it records its text after the new Home looked.
+    await page.route(gone, async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.abort().catch(() => {}); // the page may be gone by now
+    });
+    await field.fill('Stale week plan');
+    await page.locator('.center-mark').click();
+    await page.waitForSelector('.tile');
+    await page.locator('.back-link').click();
+    await page.waitForSelector('.home .node');
+    await page.getByRole('button', { name: 'Previous day' }).click();
+    await settled();
+    await page.waitForTimeout(1800);
+    await page.unroute(gone);
+    await field.fill('Newer week plan');
+    await page.waitForFunction(() => document.querySelector('.faculty[data-faculty="willing"] .note-state')?.textContent === 'Saved', null, { timeout: 4000 });
+    await page.getByRole('button', { name: 'Back to today' }).click();
+    await page.waitForFunction(() => !document.querySelector('.faculties.loading') && document.querySelector('.day-label')?.textContent === 'Today');
+    await page.waitForTimeout(1200); // a restored stale text would be saved again by now
+    expect((await field.inputValue()) === 'Newer week plan', `Willing shows "${await field.inputValue()}"`);
+    const day = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+    expect((await (await fetch(`${base}/api/notes/${day}`)).json()).willing === 'Newer week plan', 'the server lost the newer Willing');
+    forgiveProvoked(problems, /api\/notes|ERR_FAILED|Can’t reach/);
   });
   await page.context().close();
 }
@@ -407,6 +456,29 @@ async function checkThoughtEdgeCases(browser, base) {
     const saved = await (await fetch(`${base}/api/thoughts/${id}`)).json();
     expect(saved.layers.length === 1, `the server should hold one saved layer, found ${saved.layers.length}`);
   });
+  await check('the first save creates the thought and its layer in one call', async () => {
+    const layerCalls = [];
+    await page.route('**/api/thoughts/*/layers', (route) => { layerCalls.push(route.request().url()); return route.abort(); }); // the old second call
+    await open(page, base, '#new-sloth');
+    await fillLayer(page, 'Written first');
+    await page.locator('.save-thought').click();
+    await page.waitForFunction(() => /^#thought-\d+$/.test(location.hash));
+    await page.unroute('**/api/thoughts/*/layers');
+    const saved = await (await fetch(`${base}/api/thoughts/${(await hashOf(page)).replace('#thought-', '')}`)).json();
+    expect(saved.layers.length === 1 && saved.layers[0].title === 'Written first', 'the thought should hold the written layer');
+    expect(!layerCalls.length, 'the first layer was added in a second call');
+  });
+  await check('double-clicking Add quote adds one quote', async () => {
+    const count = async () => (await (await fetch(`${base}/api/quotes`)).json()).length;
+    const before = await count();
+    await open(page, base);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByLabel('Add a quote').fill('Said once');
+    await page.getByRole('button', { name: 'Add quote' }).dblclick();
+    await page.waitForFunction(() => !document.querySelector('dialog[open] textarea[placeholder^="A line"]')?.value);
+    await page.waitForTimeout(400);
+    expect((await count()) === before + 1, `expected one new quote, found ${(await count()) - before}`);
+  });
   await page.context().close();
 }
 
@@ -459,7 +531,7 @@ async function checkDemo(browser) {
   await check('the demo keeps unreadable stored text aside and starts from the sample data', async () => {
     const p = await withStored('{not json', 'demo-corrupt-data');
     expect((await p.locator('.node').count()) === 7, 'the demo did not start');
-    expect((await p.evaluate((key) => localStorage.getItem(`${key}-corrupt`), KEY)) === '{not json', 'the unreadable text was not kept');
+    expect((await p.evaluate((key) => localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith(`${key}-corrupt-`))), KEY)) === '{not json', 'the unreadable text was not kept');
     await p.context().close();
   });
 }

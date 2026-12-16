@@ -9,14 +9,14 @@
 // the entries itself: Home refreshes dayThoughts when it opens, and this panel redraws when it arrives.
 
 import { autosize, dayLabel, debounce, h, localDay, reducedMotion } from '../util.js';
-import { shiftDay } from '../../../shared/activity.js';
+import { shiftDay, weekStart } from '../../../shared/activity.js';
 import { api, keepAlive } from '../api.js';
 import { state, subscribe, setState, selectItineraryDay } from '../store.js';
 import { icons } from '../icons.js';
 import { showError } from '../ui.js';
 import { entryNote, weekLabel } from '../panel-text.js';
 
-// Text whose save failed, by 'name:day', kept across visits to Home so a retry can find it.
+// Text whose save failed, by 'name:day' ('willing:Monday', as that note belongs to the week), kept across visits to Home so a retry can find it.
 const unsaved = new Map();
 
 // A note field that saves 700 ms after typing stops. `name` is the note key ('thinking' or 'willing').
@@ -25,6 +25,7 @@ function noteField(name, { placeholder, label }) {
   const saveState = h('span', { class: 'note-state', 'aria-live': 'polite' });
   const savedAtKey = name === 'willing' ? 'willingUpdatedAt' : 'updatedAt';
   let day = state.note.day; // the day this text will be saved under
+  const keyFor = (d) => `${name}:${name === 'willing' ? weekStart(d) : d}`;
   let dirty = false;
 
   // Resolves true when the server has the text. A failed save leaves the field dirty so a later flush retries.
@@ -35,14 +36,14 @@ function noteField(name, { placeholder, label }) {
     try {
       const note = await api.notes.save(target, { [name]: text });
       dirty = field.value !== text;
-      unsaved.delete(`${name}:${target}`);
+      unsaved.delete(keyFor(target));
       if (target === state.itineraryDay) {
         setState({ note });
         if (!dirty) saveState.textContent = 'Saved';
       }
       return true;
     } catch (error) {
-      unsaved.set(`${name}:${target}`, text);
+      unsaved.set(keyFor(target), text);
       saveState.textContent = 'Not saved yet';
       showError(error);
       return false;
@@ -64,7 +65,7 @@ function noteField(name, { placeholder, label }) {
     // Show the loaded note, unless you are in the middle of typing in this field.
     render() {
       day = state.note.day;
-      const lost = unsaved.get(`${name}:${day}`); // a save that failed as you left: show the text and try again
+      const lost = unsaved.get(keyFor(day)); // a save that failed as you left: show the text and try again
       if (lost !== undefined && !dirty) {
         field.value = lost;
         dirty = true;
